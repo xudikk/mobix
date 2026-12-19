@@ -15,13 +15,15 @@ mobix build aab        # Google Play bundle: dist/notes-0.1.0.aab
 ```
 
 <p>
-  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/preview-home.png" width="260" alt="The generated Notes app in the Mobix preview window">
-  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/preview-reload.png" width="260" alt="The same screen a moment after views.py was saved">
+  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-shop.png" width="200" alt="Shop template in the Mobix phone preview">
+  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-todo.png" width="200" alt="To-do template">
+  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-form.png" width="200" alt="A form built from a model">
+  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-chat-dark.png" width="200" alt="Chat template in dark mode">
 </p>
 
-*Left: the app that `mobix new` generates, running in `mobix runserver`. Right: the same window a moment after `views.py` was edited and saved. No rebuild, no restart, same screen.*
+*Real screenshots of `mobix runserver`: the shop, todo, crud and chat templates (the last in dark mode). The preview is a phone, not a box: rounded body, status bar with the clock, camera cut-out and gesture bar, at the device's real size. Save a file and the screen updates in place, no rebuild, no restart.*
 
-> **Status: alpha (0.3.1).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
+> **Status: alpha (0.4).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
 
 ---
 
@@ -108,8 +110,10 @@ VERSION = "1.0.0"
 
 | Command                    | What it does                                                                      |
 |----------------------------|-----------------------------------------------------------------------------------|
-| `mobix new <name> [--id com.x.app]` | Create a working project (a Notes app you can change)                     |
-| `mobix runserver`          | Live preview in a phone-sized desktop window that stays on top. `--no-top`, `--web`, `--lan` |
+| `mobix new <name> [--template t] [--id com.x.app]` | Create a working project from a template (`blank` by default) |
+| `mobix templates`          | List templates: blank, notes, todo, crud, shop, chat                             |
+| `mobix startapp <name>`    | Add an app (models, views, urls) to the project, wired into settings and urls     |
+| `mobix runserver`          | Live preview in a phone-shaped window. `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web`, `--lan` |
 | `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
 | `mobix build apk`          | APKs to install on phones, one small file per CPU type. `--universal` for one file, `--arch` to choose CPUs |
 | `mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
@@ -119,6 +123,50 @@ VERSION = "1.0.0"
 | `mobix doctor`             | Check what building needs                                                         |
 
 `mobix runserver --lan` serves the app on your Wi-Fi so you can open it in your phone's browser while you code.
+
+## Templates
+
+```bash
+mobix new myapp                    # blank: home + settings tabs, accounts and admin
+mobix new myshop --template shop   # catalog, product page, cart, checkout, orders
+mobix templates                    # see them all
+```
+
+| Template | What you get |
+|---|---|
+| `blank` (default) | Home and Settings tabs, language picker, accounts and admin turned on |
+| `notes` | Notes with a detail screen |
+| `todo` | Tasks with priorities and All / Active / Done tabs |
+| `crud` | A contacts book: list, search, create, edit, delete with a ModelForm |
+| `shop` | Categories, products, cart, checkout (login required), orders, sample data |
+| `chat` | Chat bubbles, replies from your server (`CHAT_API_URL`) or a demo bot, in the background |
+
+Every template is English with Uzbek and Russian translations, and each one is tested on every push.
+
+## Several apps in one project
+
+Like Django, a bigger project is split into apps:
+
+```bash
+mobix startapp products
+```
+
+This creates `products/` with `models.py`, `views.py` and `urls.py`, adds `"products"` to `INSTALLED_APPS` and `*include("products.urls")` to `urls.py`. App tables are named after the app (`products_product`), app screens live under `/products`, and hot reload sees edits inside apps too.
+
+## The phone preview
+
+`mobix runserver` opens a frameless, transparent window shaped like a phone: rounded body, status bar with a live clock, signal, Wi-Fi and battery, a punch-hole camera or Dynamic Island, and the gesture bar. The screen has the device's real size in logical pixels (Pixel 7: 412×915, iPhone 15: 393×852). Esc works as Android Back, the status bar drags the window, and the small × on the frame closes it.
+
+```bash
+mobix runserver --device iphone15    # pixel7 (default), iphone15, small, fold
+mobix runserver --no-frame           # a plain window
+```
+
+Set `PREVIEW_DEVICE` in `settings.py` to make a device your default.
+
+## Look and feel
+
+Apps use Material 3 out of the box: a color scheme from `THEME_COLOR`, rounded cards (20 px), filled rounded text fields, pill buttons, floating snack bars, rounded dialogs, a 72 px navigation bar and predictive back animations on Android. `THEME_MODE = "system"` follows the phone's light or dark mode. Switch the language with `ui.LanguagePicker(request)`.
 
 ## Project layout
 
@@ -294,7 +342,7 @@ The key lives in your home folder, not in the project, so it never ends up in gi
 
 ## What works today
 
-Tested (`pytest`, 35 tests) and run for real:
+Tested (`pytest`, 54 tests) and run for real:
 
 - `mobix new`, the generated app, routing, navigation, the ORM and auto-migration
 - `mobix runserver` in a real Flutter desktop window: adding notes, navigation, and hot reload in ~10 ms
@@ -308,10 +356,11 @@ Not yet: iOS, push notifications.
 
 1. **0.1 – Prototype**: `new`, `runserver`, `build apk`, `sign`, ORM, routing.
 2. **0.2 – Batteries**: `build aab`, smaller builds, forms, auth, admin, security checks.
-3. **0.3 – Speed and building blocks** (this): faster ORM and start-up, transactions, bulk writes, indexes, HTTP client, storage, tabs, i18n.
-4. **0.4 – Data**: real migrations (rename/remove columns), sync with a REST/Django backend, settings screen.
-5. **0.5 – Smaller and faster**: trim the embedded Python's unused native modules, a leaner Flutter shell, Rust only where profiling shows computation is the bottleneck.
-6. **0.6 – Devices**: phone companion app that shows `runserver` live over Wi-Fi, push notifications, camera, location.
+3. **0.3 – Speed and building blocks**: faster ORM and start-up, transactions, bulk writes, indexes, HTTP client, storage, tabs, i18n.
+4. **0.4 – Templates and design** (this): six project templates, `startapp`, phone-shaped preview, Material 3 defaults.
+5. **0.5 – Data**: real migrations (rename/remove columns), sync with a REST/Django backend, settings screen.
+6. **0.6 – Smaller and faster**: trim the embedded Python's unused native modules, a leaner Flutter shell, Rust only where profiling shows computation is the bottleneck.
+7. **0.7 – Devices**: phone companion app that shows `runserver` live over Wi-Fi, push notifications, camera, location.
 
 ## Compared with
 

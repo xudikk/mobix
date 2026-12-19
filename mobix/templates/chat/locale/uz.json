@@ -1,0 +1,10 @@
+{
+  "Hello! How can I help?": "Salom! Qanday yordam bera olaman?",
+  "Good question. Set CHAT_API_URL in settings.py to answer with a real server.": "Yaxshi savol. Haqiqiy server bilan javob berish uchun settings.py da CHAT_API_URL ni sozlang.",
+  "You said: {text}": "Siz yozdingiz: {text}",
+  "Message": "Xabar",
+  "Couldn't reach the server: {error}": "Serverga ulanib bo'lmadi: {error}",
+  "Chat": "Chat",
+  "Clear chat": "Chatni tozalash",
+  "Say hello!": "Salom deb yozing!"
+}

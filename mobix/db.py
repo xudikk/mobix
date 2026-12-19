@@ -147,8 +147,10 @@ class Field:
     sql_type = "TEXT"
 
     def __init__(self, *, default: Any = _NOT_SET, null: bool = False, unique: bool = False,
-                 primary_key: bool = False, verbose_name: str | None = None, db_index: bool = False) -> None:
+                 primary_key: bool = False, verbose_name: str | None = None, db_index: bool = False,
+                 blank: bool = False) -> None:
         self.db_index = db_index
+        self.blank = blank  # forms may leave it empty (like Django's blank=True)
         self.default = default
         self.null = null
         self.unique = unique
@@ -558,7 +560,11 @@ class Options:
     def __init__(self, model: type[Model], fields: dict[str, Field], meta: Any) -> None:
         self.model = model
         self.fields = fields
-        self.table = getattr(meta, "db_table", None) or model.__name__.lower()
+        module = model.__module__
+        prefix = ""
+        if module.endswith(".models") and not module.startswith("mobix"):
+            prefix = module[: -len(".models")].replace(".", "_") + "_"  # app models: shop_product
+        self.table = getattr(meta, "db_table", None) or prefix + model.__name__.lower()
         self.ordering = list(getattr(meta, "ordering", []) or [])
         self.indexes = [list(i) if isinstance(i, (list, tuple)) else [i] for i in getattr(meta, "indexes", [])]
         # Only these fields change a value on the way out of SQLite.

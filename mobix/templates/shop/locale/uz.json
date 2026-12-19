@@ -1,0 +1,18 @@
+{
+  "Shop": "Do'kon",
+  "Cart": "Savat",
+  "Orders": "Buyurtmalar",
+  "All": "Hammasi",
+  "Phones": "Telefonlar",
+  "Laptops": "Noutbuklar",
+  "Audio": "Audio",
+  "Added to cart": "Savatga qo'shildi",
+  "{n} in stock": "Omborda {n} ta",
+  "Add to cart": "Savatga qo'shish",
+  "Thank you! Order placed.": "Rahmat! Buyurtma qabul qilindi.",
+  "Your cart is empty.": "Savatingiz bo'sh.",
+  "Total: {total}": "Jami: {total}",
+  "Checkout": "Buyurtma berish",
+  "Order #{n}": "Buyurtma #{n}",
+  "No orders yet.": "Hozircha buyurtma yo'q."
+}

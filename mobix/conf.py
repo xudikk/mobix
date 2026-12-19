@@ -42,8 +42,9 @@ DEFAULTS: dict[str, Any] = {
     # Look and feel
     "THEME_COLOR": "indigo",
     "THEME_MODE": "system",  # "light", "dark" or "system"
-    # Dev preview window (logical pixels, roughly a Pixel 7)
-    "PREVIEW_WIDTH": 412,
+    # Dev preview: a phone-shaped window ("pixel7", "iphone15", "small", "fold" or "none")
+    "PREVIEW_DEVICE": "pixel7",
+    "PREVIEW_WIDTH": 412,   # used only with PREVIEW_DEVICE = "none"
     "PREVIEW_HEIGHT": 892,
     # Extra pip requirements bundled into the APK
     "REQUIREMENTS": [],

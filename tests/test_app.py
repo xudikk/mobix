@@ -33,7 +33,7 @@ def find(control, kind):
     def walk(c):
         if isinstance(c, kind):
             found.append(c)
-        for attr in ("controls", "content", "leading", "trailing"):
+        for attr in ("controls", "content", "leading", "trailing", "appbar"):
             v = getattr(c, attr, None)
             if isinstance(v, list):
                 for x in v:

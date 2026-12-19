@@ -87,6 +87,17 @@ def path(pattern: str, view: Callable[..., Any], name: str | None = None) -> Rou
     return Route(pattern, view, name)
 
 
+def include(module: Any) -> list[Route]:
+    """Another module's urlpatterns, Django style: ``*include("shop.urls")``."""
+    import importlib
+
+    mod = importlib.import_module(module) if isinstance(module, str) else module
+    patterns = getattr(mod, "urlpatterns", None)
+    if patterns is None:
+        raise AttributeError(f"{getattr(mod, '__name__', module)} has no urlpatterns")
+    return list(patterns)
+
+
 @dataclass
 class Match:
     route: Route

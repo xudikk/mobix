@@ -302,7 +302,8 @@ class Form(metaclass=FormBase):
 def field_for(model_field: db.Field) -> Field | None:
     """The form field that edits a model field (None = not editable)."""
     kw: dict[str, Any] = {"label": model_field.verbose_name or model_field.name.replace("_", " ").capitalize(),
-                          "required": not model_field.null and not isinstance(model_field, (db.BooleanField,))}
+                          "required": not (model_field.null or model_field.blank)
+                          and not isinstance(model_field, (db.BooleanField,))}
     if isinstance(model_field, (db.AutoField, db.JSONField)):
         return None
     if isinstance(model_field, db.DateTimeField):
@@ -317,8 +318,6 @@ def field_for(model_field: db.Field) -> Field | None:
         choices = [(o.pk, str(o)) for o in model_field.to.objects.all()]
         return ChoiceField(choices, **kw)
     if isinstance(model_field, db.CharField):
-        if model_field.default == "" and not model_field.null:
-            kw["required"] = True
         return CharField(max_length=model_field.max_length, **kw)
     if isinstance(model_field, db.TextField):
         kw["required"] = False

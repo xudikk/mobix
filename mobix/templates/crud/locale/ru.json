@@ -1,0 +1,14 @@
+{
+  "Contacts": "Контакты",
+  "Search name or phone": "Поиск по имени или телефону",
+  "{n} contacts": "Контактов: {n}",
+  "No contacts yet. Tap + to add one.": "Контактов пока нет. Нажмите +, чтобы добавить.",
+  "Delete this contact?": "Удалить этот контакт?",
+  "Edit contact": "Изменить контакт",
+  "New contact": "Новый контакт",
+  "Name": "Имя",
+  "Phone": "Телефон",
+  "Company": "Компания",
+  "Favorite": "Избранное",
+  "Notes": "Заметки"
+}

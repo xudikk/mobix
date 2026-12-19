@@ -51,3 +51,24 @@ def Empty(text: str, icon: Any = None) -> _ft.Container:
         padding=40,
         alignment=_ft.Alignment.CENTER,
     )
+
+
+LANGUAGE_NAMES = {"en": "English", "uz": "O'zbekcha", "ru": "Русский"}
+
+
+def LanguagePicker(request: Any, **kw: Any) -> _ft.Dropdown:
+    """A dropdown of settings.LANGUAGES that switches the app's language at once."""
+    from . import i18n
+    from .conf import settings
+
+    def change(e: Any) -> None:
+        i18n.activate(e.control.value)
+        request.app.rerender_all()
+
+    kw.setdefault("label", i18n.gettext("Language"))
+    return _ft.Dropdown(
+        value=i18n.get_language(),
+        options=[_ft.DropdownOption(key=c, text=LANGUAGE_NAMES.get(c, c)) for c in settings.LANGUAGES],
+        on_select=change,
+        **kw,
+    )

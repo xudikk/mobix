@@ -44,7 +44,7 @@ def project(tmp_path, monkeypatch):
     """A fresh `mobix new` project, importable, with an in-memory database."""
     from mobix.scaffold import create_project
 
-    path = create_project("notes", directory=str(tmp_path / "notes"))
+    path = create_project("notes", directory=str(tmp_path / "notes"), template="notes")
     monkeypatch.chdir(path)
     monkeypatch.syspath_prepend(str(path))
     monkeypatch.setenv("MOBIX_PROJECT_DIR", str(path))
@@ -59,3 +59,9 @@ def project(tmp_path, monkeypatch):
     db.registry.clear()
     db.connection.close()
     settings.reload()
+
+
+@pytest.fixture(autouse=True)
+def _no_device_frame(monkeypatch):
+    """Tests look at the app's own views; the phone frame has its own test."""
+    monkeypatch.setenv("MOBIX_DEVICE", "none")

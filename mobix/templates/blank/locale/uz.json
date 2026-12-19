@@ -1,0 +1,7 @@
+{
+  "Home": "Bosh sahifa",
+  "Settings": "Sozlamalar",
+  "Hello, Mobix!": "Salom, Mobix!",
+  "Edit views.py and save: this screen updates by itself.": "views.py ni o'zgartirib saqlang: bu ekran o'zi yangilanadi.",
+  "Screens go in urls.py and views.py, data in models.py.": "Ekranlar urls.py va views.py da, ma'lumotlar models.py da."
+}

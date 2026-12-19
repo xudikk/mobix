@@ -1,0 +1,18 @@
+{
+  "Shop": "Магазин",
+  "Cart": "Корзина",
+  "Orders": "Заказы",
+  "All": "Все",
+  "Phones": "Телефоны",
+  "Laptops": "Ноутбуки",
+  "Audio": "Аудио",
+  "Added to cart": "Добавлено в корзину",
+  "{n} in stock": "В наличии: {n}",
+  "Add to cart": "В корзину",
+  "Thank you! Order placed.": "Спасибо! Заказ оформлен.",
+  "Your cart is empty.": "Корзина пуста.",
+  "Total: {total}": "Итого: {total}",
+  "Checkout": "Оформить заказ",
+  "Order #{n}": "Заказ №{n}",
+  "No orders yet.": "Заказов пока нет."
+}

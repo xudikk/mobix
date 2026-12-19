@@ -24,15 +24,42 @@ def _enter_project(path: str | None = None) -> Path:
 
 
 def cmd_new(args: argparse.Namespace) -> int:
-    from .scaffold import create_project
+    from .scaffold import TEMPLATES, create_project
 
-    target = create_project(args.name, directory=args.directory, app_id=args.app_id)
+    target = create_project(args.name, directory=args.directory, app_id=args.app_id, template=args.template)
     rel = os.path.relpath(target)
-    print(f"  ✔ Created {args.name} in {rel}\n")
+    print(f"  ✔ Created {args.name} in {rel} (template: {args.template})\n")
     print(f"    cd {rel}")
     print("    mobix runserver      # live preview window")
     print("    mobix build apk      # APKs in dist/")
     print("    mobix build aab      # bundle for Google Play\n")
+    others = ", ".join(t for t in TEMPLATES if t != args.template)
+    print(f"  Other templates: {others}  (mobix new <name> --template <name>)")
+    return 0
+
+
+def cmd_templates(args: argparse.Namespace) -> int:
+    from .scaffold import DEFAULT_TEMPLATE, TEMPLATES
+
+    for name, text in TEMPLATES.items():
+        mark = " (default)" if name == DEFAULT_TEMPLATE else ""
+        print(f"  {name:<7}{text}{mark}")
+    return 0
+
+
+def cmd_startapp(args: argparse.Namespace) -> int:
+    project = _enter_project(args.project)
+    from .scaffold import create_app
+
+    changes = create_app(project, args.name)
+    print(f"  ✔ Created app '{args.name}' in {args.name}/ (models.py, views.py, urls.py)")
+    for c in changes:
+        print(f"  ✔ {c}")
+    if not any("INSTALLED_APPS" in c for c in changes):
+        print(f'  • Add "{args.name}" to INSTALLED_APPS in settings.py')
+    if not any("urls.py" in c for c in changes):
+        print(f'  • Add *include("{args.name}.urls") to urlpatterns in urls.py')
+    print(f"  Open it at /{args.name} (route name '{args.name}-index').")
     return 0
 
 
@@ -40,6 +67,10 @@ def cmd_runserver(args: argparse.Namespace) -> int:
     project = _enter_project(args.project)
     os.environ["MOBIX_DEV"] = "1"
     os.environ["MOBIX_ON_TOP"] = "0" if args.no_top else "1"
+    if args.no_frame:
+        os.environ["MOBIX_DEVICE"] = "none"
+    elif args.device:
+        os.environ["MOBIX_DEVICE"] = args.device
     if args.web or args.lan:
         os.environ["MOBIX_VIEW"] = "web"
         os.environ["MOBIX_PORT"] = str(args.port or 8550)
@@ -59,18 +90,12 @@ def cmd_runserver(args: argparse.Namespace) -> int:
 
 def cmd_migrate(args: argparse.Namespace) -> int:
     _enter_project(args.project)
-    import importlib
-
     from . import db
-    from .conf import settings
 
-    try:
-        importlib.import_module(settings.MODELS_MODULE)
-    except ModuleNotFoundError as exc:
-        if exc.name != settings.MODELS_MODULE:
-            raise
     print(f"  Database: {db.connection.path}")
-    db.migrate(verbose=True)
+    changes = _load_models()
+    for c in changes or ["No changes"]:
+        print(f"  {c}")
     return 0
 
 
@@ -93,7 +118,7 @@ def cmd_sign(args: argparse.Namespace) -> int:
     return 0
 
 
-def _load_models() -> None:
+def _load_models() -> list[str]:
     import importlib
 
     from . import db
@@ -107,7 +132,7 @@ def _load_models() -> None:
         except ModuleNotFoundError as exc:
             if exc.name != name:
                 raise
-    db.migrate()
+    return db.migrate()
 
 
 def cmd_createsuperuser(args: argparse.Namespace) -> int:
@@ -195,13 +220,27 @@ def make_parser() -> argparse.ArgumentParser:
     s.add_argument("name")
     s.add_argument("directory", nargs="?", help="folder to create (default: the name)")
     s.add_argument("--id", dest="app_id", help="Android package name, e.g. com.mycompany.notes")
+    s.add_argument("-t", "--template", default="blank",
+                   choices=["blank", "notes", "todo", "crud", "shop", "chat"],
+                   help="starting point (default: blank); see 'mobix templates'")
     s.set_defaults(func=cmd_new)
+
+    s = sub.add_parser("templates", help="list project templates for 'mobix new --template'")
+    s.set_defaults(func=cmd_templates)
+
+    s = sub.add_parser("startapp", help="add an app (models, views, urls) to this project, Django style")
+    s.add_argument("name")
+    s.add_argument("--project")
+    s.set_defaults(func=cmd_startapp)
 
     s = sub.add_parser("runserver", help="live preview with hot reload")
     s.add_argument("--web", action="store_true", help="show in the browser instead of a window")
     s.add_argument("--lan", action="store_true", help="serve on your Wi-Fi so a phone browser can open it")
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--no-top", action="store_true", help="don't keep the preview window on top")
+    s.add_argument("--device", choices=["pixel7", "iphone15", "small", "fold"],
+                   help="phone to show (default: PREVIEW_DEVICE in settings, pixel7)")
+    s.add_argument("--no-frame", action="store_true", help="plain window without the phone body")
     s.add_argument("--project", help="project folder (default: current)")
     s.set_defaults(func=cmd_runserver)
 

@@ -1,0 +1,233 @@
+"""Every `mobix new --template` project starts, renders each screen and does its main job."""
+
+import sys
+
+import flet as ft
+import pytest
+
+from mobix import db, i18n
+from mobix.app import MobixApp
+from mobix.conf import settings
+from mobix.scaffold import TEMPLATES, create_app, create_project
+
+from .test_app import find, texts
+
+PROJECT_MODULES = ("settings", "urls", "views", "models", "contacts", "contacts.models", "contacts.views",
+                   "contacts.urls")
+
+
+@pytest.fixture
+def make_project(tmp_path, monkeypatch):
+    def make(template):
+        path = create_project("demo", directory=str(tmp_path / template), template=template)
+        monkeypatch.chdir(path)
+        monkeypatch.syspath_prepend(str(path))
+        monkeypatch.setenv("MOBIX_PROJECT_DIR", str(path))
+        for m in PROJECT_MODULES:
+            sys.modules.pop(m, None)
+        settings.reload()
+        db.registry.clear()
+        db.connection.use(":memory:")
+        i18n.reset()
+        return path
+
+    yield make
+    for m in PROJECT_MODULES:
+        sys.modules.pop(m, None)
+    db.registry.clear()
+    db.connection.close()
+    settings.reload()
+    i18n.reset()
+
+
+def errors_on(page):
+    return [v for v in page.views if v.appbar and v.appbar.bgcolor == ft.Colors.RED_700]
+
+
+@pytest.mark.parametrize("template", list(TEMPLATES))
+def test_every_screen_renders(make_project, fake_page, template):
+    make_project(template)
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    named = [r for r in app.router.patterns if "<" not in r.pattern]
+    for route in named:
+        app.navigate(route.pattern, replace=True)
+        assert not errors_on(fake_page), (template, route.pattern, texts(fake_page.views[-1]))
+    for lang in ("uz", "ru"):  # translations load and nothing breaks
+        i18n.activate(lang)
+        app.rerender_all()
+        assert not errors_on(fake_page)
+    i18n.activate("en")
+
+
+def test_todo(make_project, fake_page):
+    make_project("todo")
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    view = fake_page.views[-1]
+    field = find(view, ft.TextField)[0]
+    field.value = "Ship Mobix 0.4"
+    field.on_submit(None)
+    import models
+
+    task = models.Task.objects.get(title="Ship Mobix 0.4")
+    assert task.priority == 2 and "Ship Mobix 0.4" in texts(fake_page.views[-1])
+    find(fake_page.views[-1], ft.Checkbox)[0].on_change(type("E", (), {"control": type("C", (), {"value": True})()})())
+    app.navigate("active", replace=True)
+    assert "Ship Mobix 0.4" not in texts(fake_page.views[-1])
+    app.navigate("done", replace=True)
+    assert "Ship Mobix 0.4" in texts(fake_page.views[-1])
+
+
+def test_crud(make_project, fake_page):
+    make_project("crud")
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    app.navigate("contact-new")
+    form_view = fake_page.views[-1]
+    fields = {c.label: c for c in find(form_view, ft.TextField)}
+    fields["Name"].value = "Ali Valiyev"
+    fields["Phone"].value = "+998 90 123 45 67"
+    fields["Email"].value = "bad"
+    find(form_view, ft.FilledButton)[0].on_click(None)
+    assert fields["Email"].error == "Enter a valid email address."
+    fields["Email"].value = "ali@example.com"
+    find(form_view, ft.FilledButton)[0].on_click(None)
+    assert len(fake_page.views) == 1 and "Ali Valiyev" in texts(fake_page.views[-1])
+    app.navigate("contacts", replace=True, q="998")
+    assert "Ali Valiyev" in texts(fake_page.views[-1])
+    app.navigate("contacts", replace=True, q="nobody")
+    assert "Ali Valiyev" not in texts(fake_page.views[-1])
+
+
+def test_shop(make_project, fake_page):
+    make_project("shop")
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    import models
+
+    assert models.Product.objects.count() == 6  # seeded on first start
+    assert models.Product._meta.table == "product"
+    buy = [b for b in find(fake_page.views[-1], ft.IconButton) if b.icon == ft.Icons.ADD_SHOPPING_CART]
+    buy[0].on_click(None)
+    buy[0].on_click(None)
+    assert models.CartItem.objects.first().quantity == 2
+    app.navigate("cart", replace=True)
+    cart = fake_page.views[-1]
+    assert any(t.startswith("Total: $") for t in texts(cart))
+    find(cart, ft.FilledButton)[0].on_click(None)  # checkout without an account -> login
+    assert fake_page.views[-1].appbar.title.value == "Log in"
+    from mobix import auth
+
+    app.user = auth.create_user("buyer", "tea-garden-42")
+    app.navigate("cart", replace=True)
+    find(fake_page.views[-1], ft.FilledButton)[0].on_click(None)
+    order = models.Order.objects.first()
+    assert order.user_id == app.user.pk and order.items[0]["quantity"] == 2
+    assert models.CartItem.objects.count() == 0
+    assert fake_page.views[-1].route.startswith("/orders")
+
+
+def test_chat(make_project, fake_page):
+    path = make_project("chat")
+    assert 'CHAT_API_URL = ""' in (path / "settings.py").read_text()
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    import models
+    import views
+
+    views.time.sleep = lambda s: None  # no waiting in tests
+    field = find(fake_page.views[-1], ft.TextField)[0]
+    field.value = "salom"
+    field.on_submit(None)  # FakePage runs background work inline
+    msgs = list(models.Message.objects.all())
+    assert [m.mine for m in msgs] == [True, False]
+    assert msgs[1].text == "Hello! How can I help?"
+
+
+def test_startapp(make_project, fake_page, capsys):
+    path = make_project("blank")
+    from mobix.cli import main
+
+    assert main(["startapp", "contacts"]) == 0
+    out = capsys.readouterr().out
+    assert 'Added "contacts" to INSTALLED_APPS' in out and 'include("contacts.urls")' in out
+    assert '"mobix.auth", "mobix.admin", "contacts"' in (path / "settings.py").read_text()
+    assert '*include("contacts.urls"),' in (path / "urls.py").read_text()
+    assert main(["startapp", "contacts"]) == 1  # exists
+    assert main(["startapp", "class"]) == 1  # keyword
+    assert main(["startapp", "json"]) == 1  # clashes with a module
+
+    settings.reload()
+    app = MobixApp(fake_page, dev=True)
+    app.navigate("contacts-index", replace=True)
+    view = fake_page.views[-1]
+    assert view.appbar.title.value == "Contacts" and not errors_on(fake_page)
+    field = find(view, ft.TextField)[0]
+    field.value = "First"
+    field.on_submit(None)
+    item_model = db.registry["contacts_contactsitem"]  # app tables get the app's name
+    assert item_model.objects.get(name="First")
+    from mobix import admin
+
+    assert "contacts_contactsitem" in admin.site
+    # hot reload picks up edits inside the app package too
+    views_py = path / "contacts" / "views.py"
+    views_py.write_text(views_py.read_text().replace('title="Contacts"', 'title="People"'))
+    app.reload_code()
+    assert fake_page.views[-1].appbar.title.value == "People"
+
+
+def test_unknown_template(tmp_path):
+    with pytest.raises(ValueError, match="Unknown template"):
+        create_project("x", directory=str(tmp_path / "x"), template="nope")
+
+
+def test_create_app_rejects_bad_names(tmp_path):
+    project = create_project("x", directory=str(tmp_path / "x"))
+    for bad in ("Shop", "1shop", "my-app", "models", "mobix"):
+        with pytest.raises(ValueError):
+            create_app(project, bad)
+
+
+@pytest.mark.parametrize("device", ["pixel7", "iphone15"])
+def test_phone_frame(make_project, fake_page, monkeypatch, device):
+    from mobix.device import DEVICES
+
+    monkeypatch.setenv("MOBIX_DEVICE", device)
+    make_project("shop")
+    app = MobixApp(fake_page, dev=True)
+    d = DEVICES[device]
+    assert fake_page.window.frameless and fake_page.window.width == d.width + 2 * d.bezel
+    app.start()
+    assert len(fake_page.views) == 1
+    outer = fake_page.views[0]
+    body = outer.controls[0]
+    assert body.border_radius == d.corner + d.bezel  # rounded phone, not a box
+    pagelets = find(outer, ft.Pagelet)
+    assert pagelets and pagelets[0].navigation_bar is not None
+    app.navigate("product", pk=1)  # deeper screen: still one view, with a back arrow
+    assert len(fake_page.views) == 1 and len(app.stack) == 2
+    bar = find(fake_page.views[0], ft.Pagelet)[0].appbar
+    assert bar.leading.icon == ft.Icons.ARROW_BACK
+    bar.leading.on_click(None)
+    assert len(app.stack) == 1
+    app.navigate("product", pk=1)
+    app.frame._on_key(type("K", (), {"key": "Escape"})())  # Esc = Android back
+    assert len(app.stack) == 1
+
+
+def test_migrate_command_includes_apps(make_project, capsys):
+    make_project("blank")
+    from mobix.cli import main
+
+    assert main(["startapp", "blog"]) == 0
+    settings.reload()
+    db.connection.use(":memory:")
+    capsys.readouterr()
+    assert main(["migrate"]) == 0
+    out = capsys.readouterr().out
+    assert "Created table blog_blogitem" in out and "Created table auth_user" in out
+    sys.modules.pop("blog", None)
+    for m in ("blog.models", "blog.views", "blog.urls"):
+        sys.modules.pop(m, None)

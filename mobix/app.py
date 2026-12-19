@@ -31,6 +31,7 @@ class MobixApp:
         self.stack: list[tuple[Request, ft.View]] = []
         self.router: Router = Router([])
         self.user: Any = None
+        self.frame: Any = None
         self.load_project()
         self.setup_page()
 
@@ -66,17 +67,27 @@ class MobixApp:
     def setup_page(self) -> None:
         p = self.page
         p.title = settings.APP_NAME
-        p.theme = ft.Theme(color_scheme_seed=settings.THEME_COLOR)
-        p.dark_theme = ft.Theme(color_scheme_seed=settings.THEME_COLOR)
         p.theme_mode = {"light": ft.ThemeMode.LIGHT, "dark": ft.ThemeMode.DARK}.get(
             str(settings.THEME_MODE).lower(), ft.ThemeMode.SYSTEM)
         p.on_view_pop = self._on_view_pop
-        if self.dev and p.window is not None and not p.web:
+        p.theme, p.dark_theme = material_theme(settings.THEME_COLOR, False), material_theme(settings.THEME_COLOR, True)
+        if self.dev and p.window is not None and not getattr(p, "web", False):
             p.title = f"{settings.APP_NAME} · Mobix live"
-            p.window.width = settings.PREVIEW_WIDTH
-            p.window.height = settings.PREVIEW_HEIGHT
-            p.window.resizable = True
             p.window.always_on_top = os.environ.get("MOBIX_ON_TOP", "1") == "1"
+            device_name = os.environ.get("MOBIX_DEVICE") or settings.PREVIEW_DEVICE
+            if device_name != "none":
+                from .device import DEVICES, Frame
+                if device_name not in DEVICES:
+                    raise ValueError(f"Unknown device '{device_name}'. Choose: {', '.join(DEVICES)} or none")
+                if self.frame is None or self.frame.device is not DEVICES[device_name]:
+                    self.frame = Frame(p, DEVICES[device_name], self.back)
+                self.frame.setup_window()
+                self.frame.start_clock()
+            else:
+                self.frame = None
+                p.window.width = settings.PREVIEW_WIDTH
+                p.window.height = settings.PREVIEW_HEIGHT
+                p.window.resizable = True
 
     def start(self) -> None:
         self.navigate(settings.INITIAL_ROUTE, replace=True)
@@ -187,7 +198,10 @@ class MobixApp:
 
     def sync(self) -> None:
         self.page.views.clear()
-        self.page.views.extend(view for _, view in self.stack)
+        if self.frame is not None and self.stack:  # phone preview: only the top screen, inside the device
+            self.page.views.append(self.frame.wrap(self.stack[-1][1], can_go_back=len(self.stack) > 1))
+        else:
+            self.page.views.extend(view for _, view in self.stack)
         self.page.update()
 
     # ------------------------------------------------------------ navigation
@@ -261,10 +275,40 @@ class MobixApp:
         self.rerender_all()
 
 
+def material_theme(seed: str, dark: bool) -> ft.Theme:
+    """Mobix's default look: Material 3, rounded corners everywhere, filled inputs."""
+    rounded = lambda r: ft.RoundedRectangleBorder(radius=r)  # noqa: E731
+    return ft.Theme(
+        color_scheme_seed=seed,
+        use_material3=True,
+        appbar_theme=ft.AppBarTheme(center_title=False, elevation=0, title_spacing=16),
+        card_theme=ft.CardTheme(shape=rounded(20), elevation=0.5, margin=ft.Margin.symmetric(vertical=4)),
+        list_tile_theme=ft.ListTileTheme(shape=rounded(16)),
+        input_decoration_theme=ft.InputDecorationTheme(
+            filled=True,
+            border=ft.OutlineInputBorder(border_radius=ft.BorderRadius.all(16),
+                                         side=ft.BorderSide(width=0, color=ft.Colors.TRANSPARENT)),
+            content_padding=ft.Padding.symmetric(horizontal=16, vertical=14),
+        ),
+        floating_action_button_theme=ft.FloatingActionButtonTheme(shape=rounded(18)),
+        navigation_bar_theme=ft.NavigationBarTheme(height=72),
+        snackbar_theme=ft.SnackBarTheme(behavior=ft.SnackBarBehavior.FLOATING, shape=rounded(14)),
+        dialog_theme=ft.DialogTheme(shape=rounded(28)),
+        page_transitions=ft.PageTransitionsTheme(android=ft.PageTransitionTheme.PREDICTIVE,
+                                                 ios=ft.PageTransitionTheme.CUPERTINO),
+    )
+
+
 def load_installed_apps() -> None:
     """Import every app in INSTALLED_APPS and call its ready() hook."""
     for name in settings.INSTALLED_APPS:
         module = importlib.import_module(name)
+        if hasattr(module, "__path__") and not name.startswith("mobix."):  # a project app package
+            try:
+                importlib.import_module(f"{name}.models")
+            except ModuleNotFoundError as exc:
+                if exc.name != f"{name}.models":
+                    raise
         hook = getattr(module, "ready", None)
         if callable(hook):
             hook()

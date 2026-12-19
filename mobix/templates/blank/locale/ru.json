@@ -1,0 +1,7 @@
+{
+  "Home": "Главная",
+  "Settings": "Настройки",
+  "Hello, Mobix!": "Привет, Mobix!",
+  "Edit views.py and save: this screen updates by itself.": "Измените views.py и сохраните: этот экран обновится сам.",
+  "Screens go in urls.py and views.py, data in models.py.": "Экраны — в urls.py и views.py, данные — в models.py."
+}

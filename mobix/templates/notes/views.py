@@ -4,12 +4,10 @@ Change anything here while `mobix runserver` is running and save: the
 preview window redraws in place.
 """
 
-from mobix import Screen, Tab, i18n, settings, ui
+from mobix import Screen, Tab, ui
 from mobix.i18n import _
 
 from models import Note
-
-LANGUAGE_NAMES = {"en": "English", "uz": "O'zbekcha", "ru": "Русский"}
 
 # Bottom navigation shared by the main screens (labels are translated when drawn).
 TABS = [
@@ -101,10 +99,6 @@ def note_detail(request, pk):
 
 
 def about(request):
-    def set_language(e):
-        i18n.activate(e.control.value)
-        request.app.rerender_all()  # redraw every open screen in the new language
-
     return Screen(
         title=_("About"),
         tabs=TABS,
@@ -112,11 +106,6 @@ def about(request):
             ui.Title("{{app_name}}"),
             ui.Text(_("Built with Mobix: Python screens, Flutter rendering, one-command APK.")),
             ui.Muted(_("{count} notes stored on this device.", count=Note.objects.count())),
-            ui.Dropdown(
-                label=_("Language"),
-                value=i18n.get_language(),
-                options=[ui.DropdownOption(key=code, text=LANGUAGE_NAMES.get(code, code)) for code in settings.LANGUAGES],
-                on_select=set_language,
-            ),
+            ui.LanguagePicker(request),
         ],
     )

@@ -59,7 +59,7 @@ def stage_project(project: Path) -> Path:
     shutil.copytree(project, stage, ignore=_ignore)
     runtime = Path(__file__).parent
     shutil.copytree(runtime, stage / "mobix",
-                    ignore=shutil.ignore_patterns("__pycache__", "project_template", "*.pyc"))
+                    ignore=shutil.ignore_patterns("__pycache__", "templates", "*.pyc"))
     deps = [f"flet=={_flet_version()}", "certifi", *settings.REQUIREMENTS]  # certifi: HTTPS certificates on Android
     perms = "".join(f"{_toml_str(p)} = true\n" for p in settings.ANDROID_PERMISSIONS)
     org = ".".join(settings.APP_ID.split(".")[:-1]) or "com.example"

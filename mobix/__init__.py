@@ -27,13 +27,13 @@ The public API is small on purpose:
 
 from __future__ import annotations
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 __author__ = "Xudoyberdi Egamberdiyev"
 
 from . import db, forms, ui
 from .conf import settings
 from .screens import Redirect, Request, Screen, Tab
-from .urls import NoReverseMatch, Resolver404, path
+from .urls import NoReverseMatch, Resolver404, include, path
 
 
 def run(dev: bool | None = None) -> None:
@@ -43,7 +43,7 @@ def run(dev: bool | None = None) -> None:
 
 
 __all__ = [
-    "__version__", "db", "forms", "ui", "settings", "Redirect", "Request", "Screen", "Tab", "path",
+    "__version__", "db", "forms", "ui", "settings", "Redirect", "Request", "Screen", "Tab", "include", "path",
     "NoReverseMatch", "Resolver404", "run",
 ]
 

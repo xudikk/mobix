@@ -1,0 +1,10 @@
+{
+  "Hello! How can I help?": "Привет! Чем могу помочь?",
+  "Good question. Set CHAT_API_URL in settings.py to answer with a real server.": "Хороший вопрос. Укажите CHAT_API_URL в settings.py, чтобы отвечал настоящий сервер.",
+  "You said: {text}": "Вы написали: {text}",
+  "Message": "Сообщение",
+  "Couldn't reach the server: {error}": "Не удалось связаться с сервером: {error}",
+  "Chat": "Чат",
+  "Clear chat": "Очистить чат",
+  "Say hello!": "Напишите привет!"
+}

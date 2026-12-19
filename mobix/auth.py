@@ -38,7 +38,7 @@ login_throttle = RateLimiter(limit=5, window=300)
 
 class User(db.Model):
     username = db.CharField(max_length=150, unique=True)
-    email = db.CharField(max_length=254)
+    email = db.CharField(max_length=254, blank=True)
     password = db.CharField(max_length=255)
     is_active = db.BooleanField(default=True)
     is_staff = db.BooleanField(default=False)

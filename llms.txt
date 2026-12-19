@@ -8,7 +8,7 @@ Developed by Xudoyberdi Egamberdiyev (github.com/xudikk/mobix).
 
 ```bash
 pip install mobix
-mobix new myapp --id com.example.myapp
+mobix new myapp --id com.example.myapp        # templates: --template blank|notes|todo|crud|shop|chat
 cd myapp
 mobix runserver      # live preview window; reloads on save
 mobix build apk      # APKs to install, in dist/
@@ -140,8 +140,10 @@ Never block the UI thread with network calls; use request.background. Only https
 
 ## Commands
 
-- `mobix new <name> [dir] [--id com.x.app]`
-- `mobix runserver [--no-top] [--web] [--lan] [--port N]`
+- `mobix new <name> [dir] [--id com.x.app] [--template blank|notes|todo|crud|shop|chat]`
+- `mobix templates`
+- `mobix startapp <name>`  (Django-style app package: <name>/models.py views.py urls.py; added to INSTALLED_APPS and urls via include("<name>.urls"); tables named <name>_<model>; inside an app use relative imports: `from .models import X`)
+- `mobix runserver [--device pixel7|iphone15|small|fold] [--no-frame] [--no-top] [--web] [--lan] [--port N]`
 - `mobix migrate`
 - `mobix build apk [--universal] [--debug-sign] [--arch ...] [-v]`  (per-CPU APKs in dist/, shrunk automatically)
 - `mobix build aab [--arch ...] [-v]`  (Google Play bundle; sign first with `mobix sign`)
@@ -149,6 +151,10 @@ Never block the UI thread with network calls; use request.background. Only https
 - `mobix createsuperuser [--username] [--email]`  (staff account for the admin; password typed interactively)
 - `mobix check`  (security and release checklist)
 - `mobix doctor`
+
+## Look and feel
+
+Material 3 theme is applied automatically (rounded cards, filled rounded inputs, pill buttons). Prefer ui.Card(content=ui.ListTile(...)) for list items, Screen(tabs=[...]) for bottom navigation, Screen(fab=ui.FloatingActionButton(...)) for the main action, ui.LanguagePicker(request) for language. THEME_COLOR and THEME_MODE ("system"/"light"/"dark") in settings. Model fields that may stay empty in forms: blank=True.
 
 ## Rules for generated code
 
