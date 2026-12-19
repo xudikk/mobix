@@ -1,0 +1,41 @@
+"""UI building blocks.
+
+Mobix renders with Flutter through Flet's widget set, so every Flet control is
+available here: ``ui.Text``, ``ui.Column``, ``ui.TextField``, ``ui.ListTile``,
+``ui.Icons``, ``ui.Colors`` and so on. See https://flet.dev/docs/controls for
+the full list. A few Mobix helpers are added on top.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from flet import *  # noqa: F401,F403  (re-export the whole widget set)
+import flet as _ft
+
+
+def Title(text: str, **kw: Any) -> _ft.Text:
+    """Large heading text."""
+    kw.setdefault("theme_style", _ft.TextThemeStyle.HEADLINE_SMALL)
+    kw.setdefault("weight", _ft.FontWeight.BOLD)
+    return _ft.Text(text, **kw)
+
+
+def Muted(text: str, **kw: Any) -> _ft.Text:
+    """Small grey text for hints and captions."""
+    kw.setdefault("size", 13)
+    kw.setdefault("color", _ft.Colors.ON_SURFACE_VARIANT)
+    return _ft.Text(text, **kw)
+
+
+def Empty(text: str, icon: Any = None) -> _ft.Container:
+    """Friendly placeholder for an empty list."""
+    return _ft.Container(
+        content=_ft.Column(
+            [_ft.Icon(icon or _ft.Icons.INBOX_OUTLINED, size=48, color=_ft.Colors.OUTLINE),
+             Muted(text, text_align=_ft.TextAlign.CENTER)],
+            horizontal_alignment=_ft.CrossAxisAlignment.CENTER,
+        ),
+        padding=40,
+        alignment=_ft.Alignment.CENTER,
+    )

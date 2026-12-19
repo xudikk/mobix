@@ -1,0 +1,102 @@
+"""Project settings, Django style.
+
+A Mobix project has a ``settings.py`` module next to ``main.py``. Every
+upper-case name in it becomes an attribute of :data:`mobix.settings`.
+Anything not set there falls back to the defaults below, so a brand-new
+project works with an empty settings file.
+"""
+
+from __future__ import annotations
+
+import importlib
+import os
+import sys
+from types import ModuleType
+from typing import Any
+
+DEFAULTS: dict[str, Any] = {
+    # Identity
+    "APP_NAME": "Mobix App",
+    "APP_ID": "com.example.mobixapp",  # Android package / bundle id
+    "VERSION": "0.1.0",
+    "BUILD_NUMBER": 1,
+    "DESCRIPTION": "",
+    "ORG_NAME": "Example",
+    # Routing
+    "ROOT_URLCONF": "urls",
+    "INITIAL_ROUTE": "/",
+    # Database (SQLite). Relative paths live in the app's data folder.
+    "DATABASE": "db.sqlite3",
+    "MODELS_MODULE": "models",
+    # Look and feel
+    "THEME_COLOR": "indigo",
+    "THEME_MODE": "system",  # "light", "dark" or "system"
+    # Dev preview window (logical pixels, roughly a Pixel 7)
+    "PREVIEW_WIDTH": 412,
+    "PREVIEW_HEIGHT": 892,
+    # Extra pip requirements bundled into the APK
+    "REQUIREMENTS": [],
+    # Android
+    "ANDROID_PERMISSIONS": [],
+    "SIGNING_KEY_ALIAS": "upload",
+}
+
+ENV_SETTINGS_MODULE = "MOBIX_SETTINGS_MODULE"
+
+
+class Settings:
+    """Lazy settings object. Reads the project's settings module on first use."""
+
+    def __init__(self) -> None:
+        self._module: ModuleType | None = None
+        self._loaded = False
+        self._overrides: dict[str, Any] = {}
+
+    def _load(self) -> None:
+        name = os.environ.get(ENV_SETTINGS_MODULE, "settings")
+        try:
+            self._module = importlib.import_module(name)
+        except ModuleNotFoundError as exc:
+            if exc.name != name:  # error inside the settings file itself
+                raise
+            self._module = None
+        self._loaded = True
+
+    def reload(self) -> None:
+        name = os.environ.get(ENV_SETTINGS_MODULE, "settings")
+        sys.modules.pop(name, None)
+        self._loaded = False
+
+    def configure(self, **values: Any) -> None:
+        """Override settings in code (handy for tests and scripts)."""
+        self._overrides.update(values)
+
+    def __getattr__(self, key: str) -> Any:
+        if key.startswith("_"):
+            raise AttributeError(key)
+        if key in self._overrides:
+            return self._overrides[key]
+        if not self._loaded:
+            self._load()
+        if self._module is not None and hasattr(self._module, key):
+            return getattr(self._module, key)
+        if key in DEFAULTS:
+            return DEFAULTS[key]
+        raise AttributeError(f"Setting {key!r} is not defined")
+
+    def as_dict(self) -> dict[str, Any]:
+        return {k: getattr(self, k) for k in DEFAULTS}
+
+
+settings = Settings()
+
+
+def data_dir() -> str:
+    """Writable folder for the app's data (database, files).
+
+    On a phone Flet sets ``FLET_APP_STORAGE_DATA``; on the desktop we use the
+    project folder so the developer can inspect ``db.sqlite3`` directly.
+    """
+    path = os.environ.get("FLET_APP_STORAGE_DATA") or os.getcwd()
+    os.makedirs(path, exist_ok=True)
+    return path

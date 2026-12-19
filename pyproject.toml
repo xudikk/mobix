@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mobix"
+version = "0.1.0"
+description = "Build Android apps in Python, the Django way: routing, models, live preview window and one-command APK, rendered by Flutter."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "Xudoyberdi Egamberdiyev" }]
+keywords = ["mobile", "android", "apk", "flutter", "django", "framework", "app"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: Flet",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: User Interfaces",
+]
+dependencies = [
+    "flet[all]==1.1.4",
+    "watchdog>=4",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+mobix = "mobix.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/xudikk/mobix"
+Documentation = "https://github.com/xudikk/mobix#readme"
+
+[tool.setuptools.packages.find]
+include = ["mobix*"]
+
+[tool.setuptools.package-data]
+mobix = ["project_template/*", "project_template/**/*", "project_template/.*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

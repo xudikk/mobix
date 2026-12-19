@@ -1,0 +1,207 @@
+"""The Mobix runtime: turns urls.py + views.py into a live Flutter app."""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import os
+import sys
+import traceback
+from typing import Any
+
+import flet as ft
+
+from . import db
+from .conf import settings
+from .screens import Request, Screen
+from .urls import Resolver404, Router
+
+log = logging.getLogger("mobix")
+
+
+def _project_dir() -> str:
+    return os.path.abspath(os.environ.get("MOBIX_PROJECT_DIR", os.getcwd()))
+
+
+class MobixApp:
+    def __init__(self, page: ft.Page, dev: bool = False) -> None:
+        self.page = page
+        self.dev = dev
+        self.stack: list[tuple[Request, ft.View]] = []
+        self.router: Router = Router([])
+        self.load_project()
+        self.setup_page()
+
+    # ------------------------------------------------------------------ setup
+    def load_project(self) -> None:
+        """Import settings, models (auto-migrating the database) and urls."""
+        settings.reload()
+        models_name = settings.MODELS_MODULE
+        try:
+            importlib.import_module(models_name)
+        except ModuleNotFoundError as exc:
+            if exc.name != models_name:
+                raise
+        db.migrate()
+        urlconf = importlib.import_module(settings.ROOT_URLCONF)
+        patterns = getattr(urlconf, "urlpatterns", None)
+        if patterns is None:
+            raise RuntimeError(f"{settings.ROOT_URLCONF}.py must define 'urlpatterns'")
+        self.router = Router(patterns)
+
+    def setup_page(self) -> None:
+        p = self.page
+        p.title = settings.APP_NAME
+        p.theme = ft.Theme(color_scheme_seed=settings.THEME_COLOR)
+        p.dark_theme = ft.Theme(color_scheme_seed=settings.THEME_COLOR)
+        p.theme_mode = {"light": ft.ThemeMode.LIGHT, "dark": ft.ThemeMode.DARK}.get(
+            str(settings.THEME_MODE).lower(), ft.ThemeMode.SYSTEM)
+        p.on_view_pop = self._on_view_pop
+        if self.dev and p.window is not None and not p.web:
+            p.title = f"{settings.APP_NAME} · Mobix live"
+            p.window.width = settings.PREVIEW_WIDTH
+            p.window.height = settings.PREVIEW_HEIGHT
+            p.window.resizable = True
+            p.window.always_on_top = os.environ.get("MOBIX_ON_TOP", "1") == "1"
+
+    def start(self) -> None:
+        self.navigate(settings.INITIAL_ROUTE, replace=True)
+
+    # ------------------------------------------------------------- rendering
+    def build(self, url: str, can_go_back: bool | None = None) -> tuple[Request, ft.View]:
+        if can_go_back is None:
+            can_go_back = bool(self.stack)
+        try:
+            match = self.router.resolve(url)
+            request = Request(self, url, match.params, match.query)
+            result = match.route.view(request, **match.params)
+            return request, self._to_view(result, url, can_go_back)
+        except Exception as exc:  # show the error on the phone instead of crashing
+            log.exception("Error while rendering %s", url)
+            request = Request(self, url, {}, {})
+            return request, self.error_view(url, exc, can_go_back)
+
+    @staticmethod
+    def _to_view(result: Any, url: str, can_go_back: bool) -> ft.View:
+        if isinstance(result, ft.View):
+            result.route = result.route or url
+            return result
+        if isinstance(result, Screen):
+            return result.to_view(url, can_go_back)
+        if isinstance(result, (list, tuple)):
+            return Screen(body=list(result), appbar=False).to_view(url, can_go_back)
+        if isinstance(result, ft.Control):
+            return Screen(body=[result], appbar=False).to_view(url, can_go_back)
+        raise TypeError(f"A view must return a Screen, a list of controls or a control, not {type(result).__name__}")
+
+    def error_view(self, url: str, exc: BaseException, can_go_back: bool) -> ft.View:
+        if isinstance(exc, Resolver404):
+            title, detail = "Screen not found", str(exc)
+        else:
+            title = f"{type(exc).__name__}"
+            detail = "".join(traceback.format_exception(exc)) if self.dev else str(exc)
+        return ft.View(
+            route=url,
+            bgcolor=ft.Colors.RED_900 if self.dev else None,
+            scroll=ft.ScrollMode.AUTO,
+            padding=20,
+            appbar=ft.AppBar(title=ft.Text(title), bgcolor=ft.Colors.RED_700,
+                             automatically_imply_leading=can_go_back),
+            controls=[
+                ft.Text(f"While opening {url}", color=ft.Colors.WHITE if self.dev else None, weight=ft.FontWeight.BOLD),
+                ft.Text(detail, selectable=True, font_family="monospace", size=12,
+                        color=ft.Colors.WHITE if self.dev else None),
+                ft.Text("Fix the code and save: the preview reloads by itself." if self.dev else "",
+                        color=ft.Colors.AMBER_200, italic=True),
+            ],
+        )
+
+    def sync(self) -> None:
+        self.page.views.clear()
+        self.page.views.extend(view for _, view in self.stack)
+        self.page.update()
+
+    # ------------------------------------------------------------ navigation
+    def navigate(self, target: str, replace: bool = False, **params: Any) -> None:
+        url = self.router.to_url(target, **params) if not target.startswith("/") or params else target
+        if replace:
+            self.stack.clear()
+        self.stack.append(self.build(url))
+        self.sync()
+
+    def back(self, refresh: bool = False) -> None:
+        if len(self.stack) > 1:
+            self.stack.pop()
+            if refresh:
+                self.refresh()  # redraw the screen we came back to
+                return
+            self.sync()
+
+    def refresh(self, request: Request | None = None) -> None:
+        """Rebuild one screen (or the top one) in place, keeping the back stack."""
+        if not self.stack:
+            return
+        index = len(self.stack) - 1
+        for i, (req, _) in enumerate(self.stack):
+            if req is request:
+                index = i
+        url = self.stack[index][0].url
+        self.stack[index] = self.build(url, can_go_back=index > 0)
+        self.sync()
+
+    def rerender_all(self) -> None:
+        urls = [req.url for req, _ in self.stack] or [settings.INITIAL_ROUTE]
+        self.stack = []
+        for i, url in enumerate(urls):
+            self.stack.append(self.build(url, can_go_back=i > 0))
+        self.sync()
+
+    def toast(self, message: str) -> None:
+        self.page.show_dialog(ft.SnackBar(ft.Text(message), duration=1500))
+
+    def _on_view_pop(self, e: Any = None) -> None:
+        self.back()
+
+    # ------------------------------------------------------------ dev reload
+    def reload_code(self) -> None:
+        """Forget the project's modules, import them again and redraw every screen."""
+        root = _project_dir()
+        for name, mod in list(sys.modules.items()):
+            f = getattr(mod, "__file__", None) or ""
+            if f and os.path.abspath(f).startswith(root + os.sep) and not name.startswith("mobix"):
+                del sys.modules[name]
+        for table, model in list(db.registry.items()):
+            if model.__module__ not in sys.modules:
+                del db.registry[table]
+        try:
+            self.load_project()
+            self.setup_page()
+        except Exception as exc:
+            log.exception("Reload failed")
+            self.stack = [(Request(self, "/", {}, {}), self.error_view("(reload)", exc, False))]
+            self.sync()
+            return
+        self.rerender_all()
+
+
+def run(dev: bool | None = None) -> None:
+    """Start the app. ``main.py`` of every Mobix project calls this."""
+    if dev is None:
+        dev = os.environ.get("MOBIX_DEV") == "1"
+    project = _project_dir()
+    if project not in sys.path:
+        sys.path.insert(0, project)
+
+    def main(page: ft.Page) -> None:
+        app = MobixApp(page, dev=dev)
+        page.data = app
+        if dev:
+            from .dev import start_watcher
+            start_watcher(app, project)
+        app.start()
+
+    view = ft.AppView.WEB_BROWSER if os.environ.get("MOBIX_VIEW") == "web" else ft.AppView.FLET_APP
+    port = int(os.environ.get("MOBIX_PORT", "0"))
+    host = os.environ.get("MOBIX_HOST") or None
+    assets = os.path.join(project, "assets")
+    ft.run(main, view=view, port=port, host=host, assets_dir=assets if os.path.isdir(assets) else "assets")

@@ -1,0 +1,61 @@
+import json
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+from mobix.build import create_keystore, signing_config, stage_project
+from mobix.cli import main
+from mobix.scaffold import create_project, find_project
+
+
+def test_new_validates(tmp_path, capsys):
+    assert main(["new", "1bad", str(tmp_path / "x")]) == 1
+    assert main(["new", "shop", str(tmp_path / "shop"), "--id", "Bad.ID"]) == 1
+    assert main(["new", "shop", str(tmp_path / "shop"), "--id", "uz.xudikk.shop"]) == 0
+    text = (tmp_path / "shop" / "settings.py").read_text()
+    assert 'APP_ID = "uz.xudikk.shop"' in text and 'APP_NAME = "Shop"' in text
+    assert (tmp_path / "shop" / ".gitignore").exists()
+    assert (tmp_path / "shop" / "assets" / "icon.png").read_bytes()[:4] == b"\x89PNG"
+    assert main(["new", "shop", str(tmp_path / "shop")]) == 1  # not empty
+
+
+def test_generated_project_compiles(tmp_path):
+    path = create_project("my-app", directory=str(tmp_path / "a"))
+    for f in path.glob("*.py"):
+        compile(f.read_text(), str(f), "exec")
+    assert find_project(str(path / "assets")) == path
+
+
+def test_stage_bundles_runtime(project):
+    stage = stage_project(project)
+    assert (stage / "main.py").exists() and (stage / "mobix" / "app.py").exists()
+    assert not (stage / "mobix" / "project_template").exists()
+    assert not (stage / "build").exists()
+    toml = (stage / "pyproject.toml").read_text()
+    assert '"flet==1.1.4"' in toml and 'product = "Notes"' in toml
+    if sys.version_info >= (3, 11):
+        import tomllib
+
+        tomllib.loads(toml)  # valid TOML
+
+
+@pytest.mark.skipif(not shutil.which("keytool"), reason="needs a JDK")
+def test_keystore_password_never_written(project, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    secret = "test-only-pass-123"
+    monkeypatch.setenv("MOBIX_KEYSTORE_PASSWORD", secret)
+    ks = create_keystore(project)
+    assert ks.exists() and ks.parent == tmp_path / "home" / ".mobix" / "keys"
+    cfg = json.loads((project / ".mobix" / "signing.json").read_text())
+    assert cfg["keystore"] == str(ks) and secret not in json.dumps(cfg)
+    assert signing_config(project)["alias"] == "upload"
+    listing = subprocess.run(["keytool", "-list", "-keystore", str(ks), "-storepass:env", "MOBIX_KEYSTORE_PASSWORD"],
+                             capture_output=True, text=True)
+    assert "upload" in listing.stdout
+
+
+def test_cli_entrypoint():
+    out = subprocess.run([sys.executable, "-m", "mobix", "--version"], capture_output=True, text=True)
+    assert out.stdout.strip() == "mobix 0.1.0"
