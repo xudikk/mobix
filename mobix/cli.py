@@ -74,13 +74,12 @@ def cmd_migrate(args: argparse.Namespace) -> int:
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    if args.target != "apk":
-        print("  Only 'apk' is supported in this version.")
-        return 2
     project = _enter_project(args.project)
-    from .build import build_apk
+    from .build import build_android
 
-    build_apk(project, sign=not args.debug_sign, split_per_abi=args.split_per_abi, verbose=args.verbose)
+    build_android(project, args.target, sign=not args.debug_sign,
+                  universal=getattr(args, "universal", False), archs=args.arch or None,
+                  verbose=args.verbose)
     return 0
 
 
@@ -123,13 +122,21 @@ def make_parser() -> argparse.ArgumentParser:
     s.add_argument("--project")
     s.set_defaults(func=cmd_migrate)
 
-    s = sub.add_parser("build", help="build the app: mobix build apk")
-    s.add_argument("target", choices=["apk"])
-    s.add_argument("--debug-sign", action="store_true", help="skip your upload key, use a debug signature")
-    s.add_argument("--split-per-abi", action="store_true", help="one smaller APK per CPU type")
-    s.add_argument("-v", "--verbose", action="store_true")
-    s.add_argument("--project")
-    s.set_defaults(func=cmd_build)
+    build = sub.add_parser("build", help="build the app: 'mobix build apk' or 'mobix build aab'")
+    targets = build.add_subparsers(dest="target", required=True)
+    for target, text in (("apk", "APK files to install on phones (one per CPU type)"),
+                         ("aab", "Android App Bundle to upload to Google Play")):
+        s = targets.add_parser(target, help=text)
+        if target == "apk":
+            s.add_argument("--universal", action="store_true", help="one bigger APK for every CPU type")
+            s.add_argument("--debug-sign", action="store_true", help="skip your upload key, use a debug signature")
+        else:
+            s.set_defaults(debug_sign=False)
+        s.add_argument("--arch", nargs="+", choices=["arm64-v8a", "armeabi-v7a", "x86_64"],
+                       help="CPU types (default: arm64-v8a armeabi-v7a)")
+        s.add_argument("-v", "--verbose", action="store_true")
+        s.add_argument("--project")
+        s.set_defaults(func=cmd_build)
 
     s = sub.add_parser("sign", help="create the upload key used to sign release APKs")
     s.add_argument("--force", action="store_true", help="replace the existing key (keeps a .old copy)")

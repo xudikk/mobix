@@ -9,7 +9,8 @@ pip install git+https://github.com/xudikk/mobix
 mobix new myapp --id com.example.myapp
 cd myapp
 mobix runserver      # live preview window; reloads on save
-mobix build apk      # APK in dist/
+mobix build apk      # APKs to install, in dist/
+mobix build aab      # bundle for Google Play
 mobix sign           # once: create the release upload key (user types the password)
 ```
 
@@ -87,7 +88,8 @@ Lookups: exact, ne, gt, gte, lt, lte, contains, icontains, startswith, in, isnul
 - `mobix new <name> [dir] [--id com.x.app]`
 - `mobix runserver [--no-top] [--web] [--lan] [--port N]`
 - `mobix migrate`
-- `mobix build apk [--debug-sign] [--split-per-abi] [-v]`
+- `mobix build apk [--universal] [--debug-sign] [--arch ...] [-v]`  (per-CPU APKs in dist/, shrunk automatically)
+- `mobix build aab [--arch ...] [-v]`  (Google Play bundle; sign first with `mobix sign`)
 - `mobix sign [--force]`  (key in ~/.mobix/keys/<APP_ID>.jks; CI: MOBIX_KEYSTORE, MOBIX_KEYSTORE_PASSWORD)
 - `mobix doctor`
 

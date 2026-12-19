@@ -8,7 +8,8 @@ pip install git+https://github.com/xudikk/mobix   # PyPI release coming soon
 mobix new notes
 cd notes
 mobix runserver        # phone-sized preview window, updates on every save
-mobix build apk        # dist/notes-0.1.0.apk
+mobix build apk        # APKs to install: dist/notes-0.1.0-arm64-v8a.apk …
+mobix build aab        # Google Play bundle: dist/notes-0.1.0.aab
 ```
 
 <p>
@@ -31,7 +32,8 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 | Screens and navigation   | `urls.py` with `path("/notes/<int:pk>", views.detail, name="note")`      |
 | Data that survives       | `models.py` with a small ORM over SQLite; tables are created for you     |
 | Fast feedback            | `mobix runserver`: a phone-sized window that reloads in ~10 ms on save   |
-| An app on your phone     | `mobix build apk`: one command, one APK                                  |
+| An app on your phone     | `mobix build apk`: one command, small per-CPU APKs, shrunk automatically |
+| A Google Play upload     | `mobix build aab`: the bundle Play asks for                              |
 | A Play Store–ready file  | `mobix sign` once, then every build is signed with your upload key       |
 | Native look and speed    | Flutter renders the UI (Material 3, 60 fps), on the phone and in preview |
 
@@ -99,7 +101,8 @@ VERSION = "1.0.0"
 | `mobix new <name> [--id com.x.app]` | Create a working project (a Notes app you can change)                     |
 | `mobix runserver`          | Live preview in a phone-sized desktop window that stays on top. `--no-top`, `--web`, `--lan` |
 | `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
-| `mobix build apk`          | Build the APK into `dist/`. `--split-per-abi` for smaller per-CPU files           |
+| `mobix build apk`          | APKs to install on phones, one small file per CPU type. `--universal` for one file, `--arch` to choose CPUs |
+| `mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
 | `mobix sign`               | Create your upload key once (you type the password); builds are signed from then on |
 | `mobix doctor`             | Check what building needs                                                         |
 
@@ -177,9 +180,9 @@ Tested (`pytest`, 17 tests) and run for real:
 - `mobix new`, the generated app, routing, navigation, the ORM and auto-migration
 - `mobix runserver` in a real Flutter desktop window: adding notes, navigation, and hot reload in ~10 ms
 - `mobix sign` key creation (password via environment only)
-- `mobix build apk`: built by the CI workflow on every push (`.github/workflows/ci.yml`, artifact `mobix-notes-sample-apk`)
+- `mobix build apk` and `mobix build aab`: built by the CI workflow on every push (`.github/workflows/ci.yml`, artifact `mobix-notes-sample`, sizes in the run summary)
 
-Not yet: iOS, AAB for Play upload (`flet build aab` underneath works, a `mobix build aab` command is next), auth, admin, push notifications.
+Not yet: iOS, push notifications.
 
 ## Roadmap
 

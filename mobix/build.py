@@ -153,20 +153,44 @@ def create_keystore(project: Path, force: bool = False) -> Path:
 
 # ------------------------------------------------------------------ build
 
-def build_apk(project: Path, sign: bool = True, split_per_abi: bool = False, verbose: bool = False,
-              extra: list[str] | None = None) -> Path:
+# Real phones are ARM. x86_64 is only needed for emulators (add it with --arch).
+DEFAULT_ARCHS = ["arm64-v8a", "armeabi-v7a"]
+KNOWN_ABIS = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]
+
+
+def _abi_of(path: Path) -> str:
+    for abi in KNOWN_ABIS:
+        if abi in path.name:
+            return abi
+    return "universal"
+
+
+def build_android(project: Path, target: str = "apk", sign: bool = True, universal: bool = False,
+                  archs: list[str] | None = None, verbose: bool = False,
+                  extra: list[str] | None = None) -> list[Path]:
+    """Build an APK (to install) or an AAB (to upload to Google Play).
+
+    Size is handled automatically: only ARM CPUs by default, one APK per CPU
+    type (``universal=True`` for a single file), Python compiled to bytecode
+    with the sources and package junk removed.
+    """
+    if target not in ("apk", "aab"):
+        raise BuildError(f"Unknown target '{target}'. Use 'apk' or 'aab'.")
     stage = stage_project(project)
-    out_dir = project / "build" / "apk"
+    out_dir = project / "build" / target
     if out_dir.exists():
         shutil.rmtree(out_dir)
-    cmd = [*_flet_cmd(), "build", "apk", str(stage), "-o", str(out_dir),
+    archs = archs or DEFAULT_ARCHS
+    cmd = [*_flet_cmd(), "build", target, str(stage), "-o", str(out_dir),
            "--project", settings.APP_ID.split(".")[-1],
            "--product", settings.APP_NAME,
            "--bundle-id", settings.APP_ID,
            "--build-version", str(settings.VERSION),
            "--build-number", str(int(settings.BUILD_NUMBER)),
+           "--compile-app", "--compile-packages", "--cleanup-app", "--cleanup-packages",
+           "--arch", *archs,
            "--yes"]
-    if split_per_abi:
+    if target == "apk" and not universal:
         cmd.append("--split-per-abi")
     if verbose:
         cmd.append("-v")
@@ -182,28 +206,42 @@ def build_apk(project: Path, sign: bool = True, split_per_abi: bool = False, ver
             "FLET_ANDROID_SIGNING_KEY_PASSWORD": password,
         })
         print(f"  Signing with {cfg['keystore']}")
+    elif target == "aab":
+        print("  No upload key yet: Google Play needs the AAB signed with your key. Run 'mobix sign' first.")
     else:
         print("  No upload key yet: the APK gets a debug signature (fine for testing on your phone).")
         print("  Run 'mobix sign' once to make a release key for Google Play.")
-    print(f"  Building {settings.APP_NAME} {settings.VERSION} … (the first build downloads Flutter and takes a while)")
+    print(f"  Building {settings.APP_NAME} {settings.VERSION} ({target.upper()}, {', '.join(archs)}) …")
+    print("  The first build downloads Flutter and the Android tools and takes a while.")
     result = subprocess.run(cmd, env=env, cwd=str(project))
     if result.returncode != 0:
         raise BuildError("The Flutter build failed (see the output above). 'mobix doctor' checks your setup.")
-    apks = sorted(out_dir.rglob("*.apk"))
-    if not apks:
-        raise BuildError(f"The build finished but no APK was found in {out_dir}")
+    files = sorted(p for p in out_dir.rglob(f"*.{target}"))
+    if not files:
+        raise BuildError(f"The build finished but no .{target} was found in {out_dir}")
     dist = project / "dist"
     dist.mkdir(exist_ok=True)
     name = settings.APP_ID.split(".")[-1]
     copied = []
-    for apk in apks:
-        suffix = "" if len(apks) == 1 else "-" + apk.stem.split("-")[-2 if apk.stem.endswith("release") else -1]
-        dest = dist / f"{name}-{settings.VERSION}{suffix}.apk"
-        shutil.copy2(apk, dest)
+    for f in files:
+        abi = _abi_of(f)
+        suffix = "" if target == "aab" or abi == "universal" else f"-{abi}"
+        dest = dist / f"{name}-{settings.VERSION}{suffix}.{target}"
+        shutil.copy2(f, dest)
         copied.append(dest)
     for dest in copied:
-        print(f"  ✔ {dest}  ({dest.stat().st_size / 1_000_000:.1f} MB)")
-    return copied[0]
+        print(f"  ✔ {dest.relative_to(project)}  ({dest.stat().st_size / 1_000_000:.1f} MB)")
+    if target == "apk" and len(copied) > 1:
+        print("  Install the arm64-v8a file on modern phones; armeabi-v7a is for old 32-bit phones.")
+    return copied
+
+
+def build_apk(project: Path, **kw) -> list[Path]:
+    return build_android(project, "apk", **kw)
+
+
+def build_aab(project: Path, **kw) -> list[Path]:
+    return build_android(project, "aab", **kw)
 
 
 def doctor() -> int:

@@ -59,3 +59,21 @@ def test_keystore_password_never_written(project, tmp_path, monkeypatch):
 def test_cli_entrypoint():
     out = subprocess.run([sys.executable, "-m", "mobix", "--version"], capture_output=True, text=True)
     assert out.stdout.strip() == "mobix 0.1.0"
+
+
+def test_build_commands_are_separate():
+    from pathlib import Path
+
+    from mobix.build import _abi_of
+    from mobix.cli import make_parser
+
+    p = make_parser()
+    a = p.parse_args(["build", "apk", "--universal"])
+    assert a.target == "apk" and a.universal and not a.debug_sign
+    b = p.parse_args(["build", "aab", "--arch", "arm64-v8a"])
+    assert b.target == "aab" and b.arch == ["arm64-v8a"] and not b.debug_sign
+    with pytest.raises(SystemExit):
+        p.parse_args(["build", "aab", "--universal"])
+    assert _abi_of(Path("app-arm64-v8a-release.apk")) == "arm64-v8a"
+    assert _abi_of(Path("app-armeabi-v7a-release.apk")) == "armeabi-v7a"
+    assert _abi_of(Path("app-release.apk")) == "universal"
