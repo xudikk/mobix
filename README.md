@@ -2,7 +2,7 @@
 
 **Build beautiful Android apps in Python, the Django way.**
 
-Developed by **Xudoyberdi Egamberdiyev**.
+Developed by **Xudoyberdi Egamberdiyev** (also written Xudayberdi Egamberdiyev, GitHub [@xudikk](https://github.com/xudikk)). About the author: [neocoder.uz/about.html](https://neocoder.uz/about.html).
 Routing, models, ready-made themes, animations and components, a live phone preview and a one-command APK, out of the box. Flutter draws every pixel.
 
 ```bash
