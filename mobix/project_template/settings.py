@@ -22,7 +22,7 @@ AUTH_ALLOW_REGISTER = True      # show "Create an account" on the login screen
 PASSWORD_MIN_LENGTH = 8
 
 LANGUAGE = "en"                 # default language; translations live in locale/<code>.json
-LANGUAGES = ["en", "uz"]
+LANGUAGES = ["en", "uz", "ru"]
 
 THEME_COLOR = "indigo"          # any Material color name or hex, e.g. "#0ea5e9"
 THEME_MODE = "system"           # "light", "dark" or "system"

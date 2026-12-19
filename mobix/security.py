@@ -14,6 +14,8 @@ import threading
 import time
 from collections import defaultdict, deque
 
+from .i18n import gettext as _
+
 # scrypt is memory-hard (resists GPU cracking). Parameters follow OWASP's
 # minimum recommendation and take roughly 50–150 ms on a phone.
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**14, 8, 1
@@ -82,13 +84,13 @@ def validate_password(password: str, username: str = "", min_length: int = 8) ->
     """Return a list of problems (empty list = good password)."""
     problems = []
     if len(password) < min_length:
-        problems.append(f"Use at least {min_length} characters.")
+        problems.append(_("Use at least {n} characters.", n=min_length))
     if password.isdigit():
-        problems.append("Don't use only numbers.")
+        problems.append(_("Don't use only numbers."))
     if password.lower() in COMMON_PASSWORDS:
-        problems.append("This password is too common.")
+        problems.append(_("This password is too common."))
     if username and len(username) >= 3 and username.lower() in password.lower():
-        problems.append("Don't put your username in the password.")
+        problems.append(_("Don't put your username in the password."))
     return problems
 
 

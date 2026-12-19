@@ -4,7 +4,7 @@
 Routing, models, a live phone preview and a one-command APK, out of the box. Flutter draws every pixel.
 
 ```bash
-pip install git+https://github.com/xudikk/mobix   # PyPI release coming soon
+pip install mobix      # until the first PyPI release: pip install git+https://github.com/xudikk/mobix
 mobix new notes
 cd notes
 mobix runserver        # phone-sized preview window, updates on every save
@@ -13,8 +13,8 @@ mobix build aab        # Google Play bundle: dist/notes-0.1.0.aab
 ```
 
 <p>
-  <img src="docs/preview-home.png" width="260" alt="The generated Notes app in the Mobix preview window">
-  <img src="docs/preview-reload.png" width="260" alt="The same screen a moment after views.py was saved">
+  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/preview-home.png" width="260" alt="The generated Notes app in the Mobix preview window">
+  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/preview-reload.png" width="260" alt="The same screen a moment after views.py was saved">
 </p>
 
 *Left: the app that `mobix new` generates, running in `mobix runserver`. Right: the same window a moment after `views.py` was edited and saved. No rebuild, no restart, same screen.*
@@ -187,7 +187,7 @@ request.background(lambda: api.get("/todos").json(), then=show_todos)  # network
 storage.set("theme", "dark"); storage.get("theme", "system")
 ```
 
-Translations live in `locale/<code>.json` (`{"Notes": "Eslatmalar"}`); `i18n.activate("uz")` switches and remembers the language. HTTPS certificates are verified (certifi is bundled into every APK); plain `http://` needs `allow_http=True`.
+**Languages.** Mobix is English by default. Its own screens (log in, sign up, account, admin, form errors, error screens) also come in **Uzbek (`uz`)** and **Russian (`ru`)**, and new projects ship `locale/uz.json` and `locale/ru.json` plus a language picker. Add your own strings to `locale/<code>.json` (`{"Notes": "Eslatmalar"}`); they override Mobix's. `i18n.activate("ru")` switches and remembers the language. Translations for more languages are welcome as pull requests to `mobix/locale/`. HTTPS certificates are verified (certifi is bundled into every APK); plain `http://` needs `allow_http=True`.
 
 ## Accounts, forms and admin
 
@@ -252,7 +252,7 @@ def feedback(request):
 
 ## Speed
 
-Measured with [`benchmarks/orm_bench.py`](benchmarks/orm_bench.py) (2,000 rows, SQLite, December 2026, a cloud computer; phones are slower, the ratios hold):
+Measured with [`benchmarks/orm_bench.py`](https://github.com/xudikk/mobix/blob/main/benchmarks/orm_bench.py) (2,000 rows, SQLite, December 2026, a cloud computer; phones are slower, the ratios hold):
 
 | Operation | 0.2 | 0.3 | |
 |---|---|---|---|
@@ -298,7 +298,7 @@ Tested (`pytest`, 35 tests) and run for real:
 - `mobix runserver` in a real Flutter desktop window: adding notes, navigation, and hot reload in ~10 ms
 - `mobix sign` key creation (password via environment only)
 - sign up, log in, log out and password rules in the real preview window; admin and throttling in tests
-- `mobix build apk` and `mobix build aab`: built by the CI workflow on every push (`.github/workflows/ci.yml`, artifact `mobix-notes-sample`, sizes in the run summary)
+- `mobix build apk` and `mobix build aab`: built by the CI workflow on every push ([`ci.yml`](https://github.com/xudikk/mobix/blob/main/.github/workflows/ci.yml), artifact `mobix-notes-sample`, sizes in the run summary)
 
 Not yet: iOS, push notifications.
 
@@ -319,7 +319,7 @@ Not yet: iOS, push notifications.
 
 ## For AI assistants
 
-[`llms.txt`](llms.txt) is a compact, complete description of the API for code-writing assistants.
+[`llms.txt`](https://github.com/xudikk/mobix/blob/main/llms.txt) is a compact, complete description of the API for code-writing assistants.
 
 ## Contributing
 

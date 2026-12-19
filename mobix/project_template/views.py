@@ -4,10 +4,12 @@ Change anything here while `mobix runserver` is running and save: the
 preview window redraws in place.
 """
 
-from mobix import Screen, Tab, i18n, ui
+from mobix import Screen, Tab, i18n, settings, ui
 from mobix.i18n import _
 
 from models import Note
+
+LANGUAGE_NAMES = {"en": "English", "uz": "O'zbekcha", "ru": "Русский"}
 
 # Bottom navigation shared by the main screens (labels are translated when drawn).
 TABS = [
@@ -113,7 +115,7 @@ def about(request):
             ui.Dropdown(
                 label=_("Language"),
                 value=i18n.get_language(),
-                options=[ui.DropdownOption(key="en", text="English"), ui.DropdownOption(key="uz", text="O'zbekcha")],
+                options=[ui.DropdownOption(key=code, text=LANGUAGE_NAMES.get(code, code)) for code in settings.LANGUAGES],
                 on_select=set_language,
             ),
         ],

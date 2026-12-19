@@ -31,7 +31,8 @@ def cmd_new(args: argparse.Namespace) -> int:
     print(f"  ✔ Created {args.name} in {rel}\n")
     print(f"    cd {rel}")
     print("    mobix runserver      # live preview window")
-    print("    mobix build apk      # APK in dist/\n")
+    print("    mobix build apk      # APKs in dist/")
+    print("    mobix build aab      # bundle for Google Play\n")
     return 0
 
 

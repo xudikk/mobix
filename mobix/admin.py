@@ -20,6 +20,7 @@ from typing import Any
 
 import flet as ft
 
+from .i18n import gettext as _
 from . import db, forms
 from .auth import User, staff_required
 from .screens import Screen
@@ -75,13 +76,13 @@ def _get(slug: str) -> ModelAdmin:
 @staff_required
 def index(request: Any) -> Screen:
     tiles = [
-        ft.ListTile(leading=ft.Icon(ft.Icons.TABLE_ROWS_OUTLINED), title=ft.Text(ma.title),
-                    subtitle=ft.Text(f"{ma.model.objects.count()} rows"),
+        ft.ListTile(leading=ft.Icon(ft.Icons.TABLE_ROWS_OUTLINED), title=ft.Text(_(ma.title)),
+                    subtitle=ft.Text(_("{n} rows", n=ma.model.objects.count())),
                     trailing=ft.Icon(ft.Icons.CHEVRON_RIGHT),
                     on_click=lambda e, s=slug: request.navigate("admin-list", model=s))
         for slug, ma in sorted(site.items())
     ]
-    return Screen(title="Admin", body=tiles or [ft.Text("Nothing registered yet. Use admin.register(Model).")])
+    return Screen(title=_("Admin"), body=tiles or [ft.Text(_("Nothing registered yet. Use admin.register(Model)."))])
 
 
 @staff_required
@@ -99,7 +100,7 @@ def changelist(request: Any, model: str) -> Screen:
                     rows.append(obj)
     else:
         rows = list(qs[:PAGE_SIZE])
-    search = ft.TextField(hint_text="Search", value=q, prefix_icon=ft.Icons.SEARCH, expand=True,
+    search = ft.TextField(hint_text=_("Search"), value=q, prefix_icon=ft.Icons.SEARCH, expand=True,
                           visible=bool(ma.search_fields),
                           on_submit=lambda e: request.navigate("admin-list", replace=False, model=model,
                                                                q=e.control.value or ""))
@@ -109,9 +110,9 @@ def changelist(request: Any, model: str) -> Screen:
         tiles.append(ft.ListTile(title=ft.Text(title), subtitle=ft.Text(sub),
                                  on_click=lambda e, pk=obj.pk: request.navigate("admin-edit", model=model, pk=pk)))
     return Screen(
-        title=ma.title,
+        title=_(ma.title),
         fab=ft.FloatingActionButton(icon=ft.Icons.ADD, on_click=lambda e: request.navigate("admin-add", model=model)),
-        body=[search, *(tiles or [ft.Text("No rows.")])],
+        body=[search, *(tiles or [ft.Text(_("No rows."))])],
     )
 
 
@@ -122,24 +123,24 @@ def _form_screen(request: Any, ma: ModelAdmin, obj: db.Model | None) -> Screen:
     def save(e: Any) -> None:
         if form.is_valid():
             form.save()
-            request.toast("Saved")
+            request.toast(_("Saved"))
             request.back(refresh=True)
 
     def delete(e: Any) -> None:
         def confirm(ev: Any) -> None:
             request.page.pop_dialog()
             obj.delete()
-            request.toast("Deleted")
+            request.toast(_("Deleted"))
             request.back(refresh=True)
 
         request.page.show_dialog(ft.AlertDialog(
-            title=ft.Text("Delete this row?"), content=ft.Text(str(obj)),
-            actions=[ft.TextButton("Cancel", on_click=lambda ev: request.page.pop_dialog()),
-                     ft.FilledButton("Delete", on_click=confirm)]))
+            title=ft.Text(_("Delete this row?")), content=ft.Text(str(obj)),
+            actions=[ft.TextButton(_("Cancel"), on_click=lambda ev: request.page.pop_dialog()),
+                     ft.FilledButton(_("Delete"), on_click=confirm)]))
 
     actions = [ft.IconButton(icon=ft.Icons.DELETE_OUTLINE, on_click=delete)] if obj else []
-    return Screen(title=f"{'Edit' if obj else 'Add'} {ma.title}", actions=actions,
-                  body=[*form.controls, ft.FilledButton("Save", icon=ft.Icons.CHECK, on_click=save)])
+    return Screen(title=(_("Edit {name}") if obj else _("Add {name}")).format(name=_(ma.title)), actions=actions,
+                  body=[*form.controls, ft.FilledButton(_("Save"), icon=ft.Icons.CHECK, on_click=save)])
 
 
 @staff_required

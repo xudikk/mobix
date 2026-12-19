@@ -39,7 +39,7 @@ Documentation = "https://github.com/xudikk/mobix#readme"
 include = ["mobix*"]
 
 [tool.setuptools.package-data]
-mobix = ["project_template/*", "project_template/**/*", "project_template/.*"]
+mobix = ["locale/*.json", "project_template/*", "project_template/**/*", "project_template/.*", "py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

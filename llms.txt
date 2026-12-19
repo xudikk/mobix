@@ -5,7 +5,7 @@
 ## Install and create
 
 ```bash
-pip install git+https://github.com/xudikk/mobix
+pip install mobix
 mobix new myapp --id com.example.myapp
 cd myapp
 mobix runserver      # live preview window; reloads on save
@@ -130,7 +130,8 @@ request.background(lambda: api.get("/items").json(), then=lambda items: ..., err
 
 storage.set("key", {"any": "json"}); storage.get("key", default); storage.delete("key")
 
-# i18n: settings LANGUAGE="en", LANGUAGES=[...]; translations in locale/<code>.json
+# i18n: settings LANGUAGE="en" (default), LANGUAGES=["en","uz","ru"]; Mobix's own screens ship uz and ru;
+# app strings in locale/<code>.json override Mobix's
 _("Hello {name}", name="Ali"); i18n.activate("uz"); i18n.get_language(); request.app.rerender_all()
 ```
 Never block the UI thread with network calls; use request.background. Only https URLs unless allow_http=True.

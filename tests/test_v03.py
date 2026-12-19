@@ -165,3 +165,43 @@ def test_background_work(project, fake_page):
     app.background(lambda: 1 / 0)  # default: a toast
     assert results == [42, "ZeroDivisionError"]
     assert fake_page.dialogs and "Error" in fake_page.dialogs[-1].content.value
+
+
+def test_builtin_screens_default_english_and_translate(project, fake_page):
+    from mobix import forms, security
+
+    i18n.reset()
+    assert i18n.get_language() == "en" and set(i18n.available()) >= {"en", "uz", "ru"}
+    app = MobixApp(fake_page, dev=True)
+    app.navigate("login", replace=True)
+    assert fake_page.views[-1].appbar.title.value == "Log in"
+    labels = [c.label for c in find(fake_page.views[-1], ft.TextField)]
+    assert labels == ["Username", "Password"]
+
+    for lang, title, label, err, pw in [
+        ("uz", "Kirish", "Foydalanuvchi nomi", "Bu maydon to'ldirilishi shart.", "Faqat raqamlardan foydalanmang."),
+        ("ru", "Войти", "Имя пользователя", "Это поле обязательно.", "Не используйте только цифры."),
+    ]:
+        i18n.activate(lang)
+        app.rerender_all()
+        view = fake_page.views[-1]
+        assert view.appbar.title.value == title
+        assert find(view, ft.TextField)[0].label == label
+        f = forms.Form.__class__("F", (forms.Form,), {"x": forms.CharField()})()
+        assert not f.is_valid() and f.errors["x"] == err
+        assert pw in security.validate_password("12345678")
+    i18n.activate("en")
+
+
+def test_builtin_catalogs_complete():
+    import json
+    import os
+
+    base = os.path.join(os.path.dirname(i18n.__file__), "locale")
+    uz = json.load(open(os.path.join(base, "uz.json"), encoding="utf-8"))
+    ru = json.load(open(os.path.join(base, "ru.json"), encoding="utf-8"))
+    assert set(uz) == set(ru) and len(uz) >= 50
+    for key in uz:  # placeholders survive translation
+        import re
+
+        assert set(re.findall(r"\{\w+\}", key)) == set(re.findall(r"\{\w+\}", uz[key])) == set(re.findall(r"\{\w+\}", ru[key]))

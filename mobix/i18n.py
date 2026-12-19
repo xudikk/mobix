@@ -12,7 +12,9 @@
     ui.Text(_("{count} left", count=3))
 
 Missing translations fall back to the English text, so an app works before
-it is translated. ``i18n.activate("ru")`` switches language at runtime; the
+it is translated. Mobix's own screens (login, sign up, account, admin, form
+errors) come translated to Uzbek (uz) and Russian (ru); English is the
+default. ``i18n.activate("ru")`` switches language at runtime; the
 choice is remembered on the device.
 """
 
@@ -32,15 +34,29 @@ def _project_dir() -> str:
     return os.environ.get("MOBIX_PROJECT_DIR", os.getcwd())
 
 
+BUILTIN_DIR = os.path.join(os.path.dirname(__file__), "locale")
+
+
+def _read(path: str) -> dict[str, str]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except FileNotFoundError:
+        return {}
+
+
 def load(lang: str) -> dict[str, str]:
+    """Mobix's own translations (login, admin, forms…), overridden by the project's locale/<lang>.json."""
     if lang not in _catalogs:
-        path = os.path.join(_project_dir(), "locale", f"{lang}.json")
-        try:
-            with open(path, encoding="utf-8") as fh:
-                _catalogs[lang] = json.load(fh)
-        except FileNotFoundError:
-            _catalogs[lang] = {}
+        catalog = _read(os.path.join(BUILTIN_DIR, f"{lang}.json"))
+        catalog.update(_read(os.path.join(_project_dir(), "locale", f"{lang}.json")))
+        _catalogs[lang] = catalog
     return _catalogs[lang]
+
+
+def available() -> list[str]:
+    """Languages Mobix itself ships translations for (English is the source)."""
+    return ["en"] + sorted(f[:-5] for f in os.listdir(BUILTIN_DIR) if f.endswith(".json"))
 
 
 def get_language() -> str:
@@ -65,7 +81,8 @@ def activate(lang: str, remember: bool = True) -> None:
 
 
 def gettext(text: str, **values: Any) -> str:
-    translated = load(get_language()).get(text) or text
+    lang = get_language()
+    translated = (load(lang).get(text) if lang != "en" else None) or text
     return translated.format(**values) if values else translated
 
 

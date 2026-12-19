@@ -13,6 +13,7 @@ import flet as ft
 
 from . import db
 from .conf import settings
+from .i18n import gettext
 from .screens import Redirect, Request, Screen
 from .urls import Resolver404, Router
 
@@ -140,7 +141,7 @@ class MobixApp:
                 result = work()
             except Exception as exc:  # report on the UI thread
                 log.exception("Background work failed")
-                self._call_ui(error or (lambda ex: self.toast(f"Error: {ex}")), exc)
+                self._call_ui(error or (lambda ex: self.toast(gettext("Error: {error}", error=ex))), exc)
                 return
             if then is not None:
                 self._call_ui(then, result)
@@ -164,10 +165,10 @@ class MobixApp:
 
     def error_view(self, url: str, exc: BaseException, can_go_back: bool) -> ft.View:
         if isinstance(exc, Resolver404):
-            title, detail = "Screen not found", str(exc)
+            title, detail = gettext("Screen not found"), str(exc)
         else:
             title = f"{type(exc).__name__}"
-            detail = "".join(traceback.format_exception(exc)) if self.dev else str(exc)
+            detail = "".join(traceback.format_exception(exc)) if self.dev else gettext("Something went wrong.")
         return ft.View(
             route=url,
             bgcolor=ft.Colors.RED_900 if self.dev else None,

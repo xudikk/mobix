@@ -31,6 +31,7 @@ from typing import Any, Callable
 
 import flet as ft
 
+from .i18n import gettext as _
 from . import db
 
 __all__ = [
@@ -60,8 +61,8 @@ class Field:
 
     # -- widget -----------------------------------------------------------
     def widget(self, value: Any) -> ft.Control:
-        return ft.TextField(label=self.label, value="" if value is None else str(value),
-                            helper=self.help_text or None)
+        return ft.TextField(label=_(self.label or ""), value="" if value is None else str(value),
+                            helper=_(self.help_text) if self.help_text else None)
 
     def read(self, control: ft.Control) -> Any:
         return control.value
@@ -78,7 +79,7 @@ class Field:
     def clean(self, value: Any) -> Any:
         value = self.to_python(value)
         if value in (None, "") and self.required:
-            raise ValidationError("This field is required.")
+            raise ValidationError(_("This field is required."))
         if value not in (None, ""):
             for validator in self.validators:
                 validator(value)
@@ -94,9 +95,9 @@ class CharField(Field):
         value = super().clean(value)
         if value:
             if self.max_length and len(value) > self.max_length:
-                raise ValidationError(f"Use at most {self.max_length} characters.")
+                raise ValidationError(_("Use at most {n} characters.", n=self.max_length))
             if self.min_length and len(value) < self.min_length:
-                raise ValidationError(f"Use at least {self.min_length} characters.")
+                raise ValidationError(_("Use at least {n} characters.", n=self.min_length))
         return value or ""
 
 
@@ -116,7 +117,7 @@ class EmailField(CharField):
     def clean(self, value: Any) -> Any:
         value = super().clean(value)
         if value and not _EMAIL.match(value):
-            raise ValidationError("Enter a valid email address.")
+            raise ValidationError(_("Enter a valid email address."))
         return value.lower() if value else value
 
 
@@ -147,15 +148,15 @@ class IntegerField(Field):
         try:
             return int(value)
         except (TypeError, ValueError):
-            raise ValidationError("Enter a whole number.") from None
+            raise ValidationError(_("Enter a whole number.")) from None
 
     def clean(self, value: Any) -> Any:
         value = super().clean(value)
         if value is not None:
             if self.min_value is not None and value < self.min_value:
-                raise ValidationError(f"Must be at least {self.min_value}.")
+                raise ValidationError(_("Must be at least {n}.", n=self.min_value))
             if self.max_value is not None and value > self.max_value:
-                raise ValidationError(f"Must be at most {self.max_value}.")
+                raise ValidationError(_("Must be at most {n}.", n=self.max_value))
         return value
 
 
@@ -167,7 +168,7 @@ class FloatField(IntegerField):
         try:
             return float(str(value).replace(",", "."))
         except (TypeError, ValueError):
-            raise ValidationError("Enter a number.") from None
+            raise ValidationError(_("Enter a number.")) from None
 
 
 class BooleanField(Field):
@@ -176,7 +177,7 @@ class BooleanField(Field):
         super().__init__(**kw)
 
     def widget(self, value: Any) -> ft.Control:
-        return ft.Switch(label=self.label, value=bool(value))
+        return ft.Switch(label=_(self.label or ""), value=bool(value))
 
     def show_error(self, control: ft.Control, message: str | None) -> None:
         pass  # a switch has no error line; required booleans are rare
@@ -184,7 +185,7 @@ class BooleanField(Field):
     def clean(self, value: Any) -> Any:
         value = bool(value)
         if self.required and not value:
-            raise ValidationError("This must be turned on.")
+            raise ValidationError(_("This must be turned on."))
         return value
 
 
@@ -194,7 +195,7 @@ class ChoiceField(Field):
         self.choices = [(c, c) if isinstance(c, str) else c for c in choices]
 
     def widget(self, value: Any) -> ft.Control:
-        return ft.Dropdown(label=self.label, value=None if value is None else str(value),
+        return ft.Dropdown(label=_(self.label or ""), value=None if value is None else str(value),
                            options=[ft.DropdownOption(key=str(k), text=t) for k, t in self.choices],
                            expand=True)
 
@@ -205,10 +206,10 @@ class ChoiceField(Field):
         value = super().clean(value)
         if value in (None, ""):
             return None
-        for k, _ in self.choices:
+        for k, _label in self.choices:
             if str(k) == str(value):
                 return k
-        raise ValidationError("Choose one of the options.")
+        raise ValidationError(_("Choose one of the options."))
 
 
 class FormBase(type):

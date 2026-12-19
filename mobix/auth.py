@@ -26,6 +26,7 @@ from typing import Any, Callable
 
 import flet as ft
 
+from .i18n import gettext as _
 from . import db, forms
 from .conf import settings
 from .screens import Redirect, Screen
@@ -118,7 +119,7 @@ def authenticate(username: str, password: str) -> User:
     key = username.strip().lower()
     wait = login_throttle.blocked(key)
     if wait:
-        raise LoginError(f"Too many attempts. Try again in {int(wait // 60) + 1} min.")
+        raise LoginError(_("Too many attempts. Try again in {n} min.", n=int(wait // 60) + 1))
     row = db.connection.execute('SELECT "id" FROM "auth_user" WHERE "username" = ? COLLATE NOCASE',
                                 [username.strip()]).fetchone()
     user = User.objects.get(pk=row["id"]) if row else None
@@ -126,7 +127,7 @@ def authenticate(username: str, password: str) -> User:
         burn_time()  # same delay as a real check: don't reveal which usernames exist
     if user is None or not user.check_password(password) or not user.is_active:
         login_throttle.fail(key)
-        raise LoginError("Wrong username or password.")
+        raise LoginError(_("Wrong username or password."))
     login_throttle.reset(key)
     return user
 
@@ -177,7 +178,7 @@ def staff_required(view: Callable[..., Any]) -> Callable[..., Any]:
         if not request.user.is_authenticated:
             return Redirect(settings.LOGIN_ROUTE, next=request.url)
         if not request.user.is_staff:
-            return Screen(title="No access", body=[ft.Text("This screen is for staff accounts only.")])
+            return Screen(title=_("No access"), body=[ft.Text(_("This screen is for staff accounts only."))])
         return view(request, *args, **kwargs)
     return wrapper
 
@@ -200,13 +201,13 @@ class RegisterForm(forms.Form):
 
     def clean_username(self, value: str) -> str:
         if _username_taken(value):
-            raise forms.ValidationError("That username is taken.")
+            raise forms.ValidationError(_("That username is taken."))
         return value
 
     def clean(self) -> dict[str, Any]:
         data = self.cleaned_data
         if data["password"] != data["password2"]:
-            raise forms.ValidationError("The passwords don't match.")
+            raise forms.ValidationError(_("The passwords don't match."))
         problems = validate_password(data["password"], data["username"], settings.PASSWORD_MIN_LENGTH)
         if problems:
             raise forms.ValidationError(" ".join(problems))
@@ -238,17 +239,17 @@ def login_view(request: Any) -> Screen:
         _go_next(request)
 
     form.control("password").on_submit = submit
-    body = [*form.controls, ft.FilledButton("Log in", icon=ft.Icons.LOGIN, on_click=submit)]
+    body = [*form.controls, ft.FilledButton(_("Log in"), icon=ft.Icons.LOGIN, on_click=submit)]
     if settings.AUTH_ALLOW_REGISTER:
         nxt = request.query.get("next")
-        body.append(ft.TextButton("Create an account", on_click=lambda e: request.navigate(
+        body.append(ft.TextButton(_("Create an account"), on_click=lambda e: request.navigate(
             "register", **({"next": nxt} if nxt else {}))))
-    return Screen(title="Log in", body=body)
+    return Screen(title=_("Log in"), body=body)
 
 
 def register_view(request: Any) -> Screen:
     if not settings.AUTH_ALLOW_REGISTER:
-        return Screen(title="Sign up", body=[ft.Text("Sign up is turned off for this app.")])
+        return Screen(title=_("Sign up"), body=[ft.Text(_("Sign up is turned off for this app."))])
     form = RegisterForm()
 
     def submit(e: Any = None) -> None:
@@ -259,8 +260,8 @@ def register_view(request: Any) -> Screen:
         login(request, user)
         _go_next(request)
 
-    return Screen(title="Create account",
-                  body=[*form.controls, ft.FilledButton("Create account", icon=ft.Icons.PERSON_ADD, on_click=submit)])
+    return Screen(title=_("Create account"),
+                  body=[*form.controls, ft.FilledButton(_("Create account"), icon=ft.Icons.PERSON_ADD, on_click=submit)])
 
 
 @login_required
@@ -272,12 +273,12 @@ def account_view(request: Any) -> Screen:
         request.navigate(settings.LOGIN_REDIRECT, replace=True)
 
     rows = [ft.ListTile(leading=ft.Icon(ft.Icons.PERSON), title=ft.Text(user.username),
-                        subtitle=ft.Text(user.email or "No email"))]
+                        subtitle=ft.Text(user.email or _("No email")))]
     if user.is_staff and "mobix.admin" in settings.INSTALLED_APPS:
-        rows.append(ft.ListTile(leading=ft.Icon(ft.Icons.ADMIN_PANEL_SETTINGS), title=ft.Text("Admin"),
+        rows.append(ft.ListTile(leading=ft.Icon(ft.Icons.ADMIN_PANEL_SETTINGS), title=ft.Text(_("Admin")),
                                 on_click=lambda e: request.navigate("/admin")))
-    rows.append(ft.OutlinedButton("Log out", icon=ft.Icons.LOGOUT, on_click=do_logout))
-    return Screen(title="Account", body=rows)
+    rows.append(ft.OutlinedButton(_("Log out"), icon=ft.Icons.LOGOUT, on_click=do_logout))
+    return Screen(title=_("Account"), body=rows)
 
 
 urls = [

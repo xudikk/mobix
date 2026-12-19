@@ -1,0 +1,15 @@
+{
+  "Notes": "Заметки",
+  "About": "О приложении",
+  "What needs doing?": "Что нужно сделать?",
+  "{left} of {total} left": "Осталось {left} из {total}",
+  "No notes yet. Add your first one above.": "Заметок пока нет. Добавьте первую выше.",
+  "Note": "Заметка",
+  "Title": "Заголовок",
+  "Saved": "Сохранено",
+  "Deleted": "Удалено",
+  "Save": "Сохранить",
+  "Built with Mobix: Python screens, Flutter rendering, one-command APK.": "Сделано на Mobix: экраны на Python, отрисовка Flutter, APK одной командой.",
+  "{count} notes stored on this device.": "Заметок на этом устройстве: {count}.",
+  "Language": "Язык"
+}
