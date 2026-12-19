@@ -44,13 +44,15 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 | Small saved settings     | `mobix.storage`: `storage.set("theme", "dark")`, kept across restarts     |
 | Bottom tabs              | `Screen(tabs=[Tab("Notes", "/", ui.Icons.LIST), …])`                     |
 | Several languages        | `mobix.i18n`: `_("Notes")` + `locale/uz.json`, switch at runtime          |
-| Fast feedback            | `mobix runserver`: a phone-sized window that reloads in ~10 ms on save   |
+| Fast feedback            | `mobix runserver`: a phone-shaped window that reloads in ~30 ms on save; `--phone` for your real phone over Wi-Fi |
 | An app on your phone     | `mobix build apk`: one command, small per-CPU APKs, shrunk automatically |
 | A Google Play upload     | `mobix build aab`: the bundle Play asks for                              |
 | A Play Store–ready file  | `mobix sign` once, then every build is signed with your upload key       |
 | Native look and speed    | Flutter renders the UI (Material 3, 60 fps), on the phone and in preview |
 
 ## A whole app in four files
+
+(`mobix new` writes these for you, plus a two-line `main.py` that calls `mobix.run()`.)
 
 ```python
 # models.py
@@ -83,7 +85,7 @@ def home(request):
 
     def add(e):
         Note.objects.create(title=field.value)
-        request.refresh()                      # run this view again and redraw
+        request.refresh()                      # run this view again and redraw it in place
 
     return Screen(
         title="Notes",
@@ -188,6 +190,7 @@ notes/
 ├── urls.py        # every screen, by URL
 ├── views.py       # the screens
 ├── models.py      # your data
+├── locale/        # uz.json, ru.json: your translations
 └── assets/        # images; icon.png is the app icon
 ```
 
@@ -197,12 +200,12 @@ notes/
 
 ```python
 Screen(title="", body=[...], actions=[...], fab=None, navigation_bar=None,
-       drawer=None, scroll=True, padding=16, appbar=True)
+       drawer=None, scroll=True, padding=16, appbar=True, tabs=[...])
 
-request.navigate("note-detail", pk=3)   # by name, or request.navigate("/about")
-request.navigate("home", replace=True)  # clear the back stack
-request.back(refresh=True)              # go back and redraw the previous screen
-request.refresh()                       # redraw this screen
+request.navigate("note-detail", pk=3)   # by name, or request.navigate("/about"); slides in
+request.navigate("home", replace=True)  # clear the back stack (no slide, like after login)
+request.back(refresh=True)              # go back and redraw the previous screen in place
+request.refresh()                       # redraw this screen in place (after changing data)
 request.toast("Saved")                  # short message at the bottom
 request.params, request.query           # URL params and ?query
 ```
@@ -309,12 +312,14 @@ def feedback(request):
 ```
  your Python  ──►  Mobix (routing, ORM, screens)  ──►  Flet protocol  ──►  Flutter engine
                                                                            ├─ desktop window (runserver)
+                                                                           ├─ phone browser over Wi-Fi (runserver --phone)
                                                                            └─ Android APK (build)
+ your models  ──►  admin website (runserver, mobix admin; stays on your computer)
 ```
 
 * **Rendering: Flutter.** Mobix builds its screens from [Flet](https://flet.dev)'s Python bindings for Flutter widgets. The same Flutter engine draws the desktop preview and the phone app, so what you see while coding is what ships.
 * **On the phone, Python runs inside the APK** (CPython embedded by Flet's build pipeline). `mobix build apk` copies your project and the Mobix runtime into `build/mobix-stage`, writes the build metadata from `settings.py` and runs the Flutter Android build.
-* **Live reload is in-process.** A file watcher re-imports your project's modules and redraws the screens that are open, keeping the back stack, in a few milliseconds. An error shows as a red screen with the traceback; fix and save, and it comes back.
+* **Live reload is in-process.** A file watcher re-imports your project's modules and redraws the screens that are open in place, keeping the back stack, in tens of milliseconds. An error shows as a red screen with the traceback; fix and save, and it comes back.
 * **Why not write a new renderer now?** Flutter already gives native-speed UI; the time goes into what Python mobile frameworks lack: Django-style structure and batteries. Rust is planned only for hot paths where it measurably helps (it also has to be cross-compiled for Android, so it has to earn its place).
 
 ## Speed
