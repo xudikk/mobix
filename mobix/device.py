@@ -15,14 +15,21 @@ back slides it out again, and the screen underneath is still there exactly as
 you left it. Refreshing a screen redraws it in place. Nothing closes and
 reopens, so it feels like using a real phone.
 
-Keys: Esc = Android back. Drag the status bar to move the window; the small
-x on the frame closes it.
+It always fits on the screen: on a small laptop the whole phone is drawn
+smaller (the app inside keeps the phone's real size in logical pixels, only
+the picture is scaled). Ctrl and + / - zoom it, Ctrl+0 fits it to the screen
+again; the zoom is remembered.
+
+Keys: Esc = Android back, Ctrl +/-/0 = zoom. Drag the status bar to move the
+window; the small x on the frame closes it.
 """
 
 from __future__ import annotations
 
 import asyncio
 import datetime as _dt
+import json
+import os
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -51,11 +58,37 @@ SLIDE_MS = 280      # how long a screen takes to slide in or out
 PARALLAX = 0.25     # how far the screen underneath moves left while another opens
 
 
+ZOOM_FILE = os.path.join(os.path.expanduser("~"), ".mobix", "preview.json")
+MIN_ZOOM, MAX_ZOOM = 0.4, 1.5
+
+
+def _load_zooms() -> dict:
+    try:
+        with open(ZOOM_FILE, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def fit_zoom(device: "Device", available: int | None) -> float:
+    """The largest zoom (at most 1) at which the whole phone fits in ``available`` pixels."""
+    if not available:
+        return 1.0
+    full = device.height + 2 * device.bezel
+    zoom = (available - 16) / full
+    if zoom >= 1:
+        return 1.0
+    return max(MIN_ZOOM, int(zoom * 100) / 100)
+
+
 class Frame:
     def __init__(self, page: ft.Page, device: Device, on_back: Callable[[], None]) -> None:
         self.page = page
         self.device = device
         self.on_back = on_back
+        self.zoom = self._initial_zoom()
+        self._scaler: ft.Container | None = None
+        self._holder: ft.Container | None = None
         self.clock = ft.Text(self._now(), size=14 if device.cutout == "island" else 13,
                              weight=ft.FontWeight.W_600)
         self._ticker_started = False
@@ -69,10 +102,49 @@ class Frame:
         return _dt.datetime.now().strftime("%H:%M")
 
     # ------------------------------------------------------------------ window
+    def _initial_zoom(self) -> float:
+        env = os.environ.get("MOBIX_PREVIEW_ZOOM")
+        if env:
+            try:
+                return max(MIN_ZOOM, min(MAX_ZOOM, float(env)))
+            except ValueError:
+                pass
+        saved = _load_zooms().get(self.device.name)
+        if isinstance(saved, (int, float)):
+            return max(MIN_ZOOM, min(MAX_ZOOM, float(saved)))
+        from .screen import available_height
+
+        return fit_zoom(self.device, available_height())
+
+    @property
+    def size(self) -> tuple[int, int]:
+        d = self.device
+        return round((d.width + 2 * d.bezel) * self.zoom), round((d.height + 2 * d.bezel) * self.zoom)
+
+    def set_zoom(self, zoom: float, remember: bool = True) -> None:
+        self.zoom = max(MIN_ZOOM, min(MAX_ZOOM, round(zoom, 2)))
+        w, h = self.size
+        self.page.window.width, self.page.window.height = w, h
+        if self._holder is not None and self._scaler is not None:
+            self._holder.width, self._holder.height = w, h
+            self._scaler.scale = ft.Scale(self.zoom, alignment=ft.Alignment.TOP_LEFT)
+        if remember:
+            zooms = _load_zooms()
+            zooms[self.device.name] = self.zoom
+            try:
+                os.makedirs(os.path.dirname(ZOOM_FILE), exist_ok=True)
+                with open(ZOOM_FILE, "w", encoding="utf-8") as fh:
+                    json.dump(zooms, fh)
+            except OSError:
+                pass
+        try:
+            self.page.update()
+        except Exception:
+            pass
+
     def setup_window(self) -> None:
         d, p = self.device, self.page
-        p.window.width = d.width + 2 * d.bezel
-        p.window.height = d.height + 2 * d.bezel
+        p.window.width, p.window.height = self.size
         p.window.resizable = False
         p.window.title_bar_hidden = True
         p.window.title_bar_buttons_hidden = True
@@ -91,8 +163,25 @@ class Frame:
             asyncio.ensure_future(result)
 
     def _on_key(self, e: Any) -> None:
-        if getattr(e, "key", "") in ("Escape", "Browser Back"):
+        key = getattr(e, "key", "")
+        if key in ("Escape", "Browser Back"):
             self.on_back()
+        elif getattr(e, "ctrl", False) or getattr(e, "meta", False):
+            if key in ("=", "+", "Numpad Add"):
+                self.set_zoom(self.zoom + 0.1)
+            elif key in ("-", "Numpad Subtract"):
+                self.set_zoom(self.zoom - 0.1)
+            elif key in ("0", "Numpad 0"):
+                from .screen import available_height
+
+                zooms = _load_zooms()
+                zooms.pop(self.device.name, None)
+                try:
+                    with open(ZOOM_FILE, "w", encoding="utf-8") as fh:
+                        json.dump(zooms, fh)
+                except OSError:
+                    pass
+                self.set_zoom(fit_zoom(self.device, available_height()), remember=False)
 
     def start_clock(self) -> None:
         if self._ticker_started or not hasattr(self.page, "run_task"):
@@ -172,6 +261,7 @@ class Frame:
         """The one View on the page: the phone body. Screens live inside it."""
         if self._root is None:
             self._root = self._body(self.screens, ft.Colors.SURFACE)
+            self._scaler, self._holder = self._built
         return self._root
 
     def _body(self, content: ft.Control, bgcolor: Any, route: str = "/") -> ft.View:
@@ -198,7 +288,13 @@ class Frame:
             border=ft.Border.all(1.5, "#3a3a44"),
             width=d.width + 2 * d.bezel, height=d.height + 2 * d.bezel,
         )
-        return ft.View(route=route, controls=[body], padding=0, bgcolor=ft.Colors.TRANSPARENT, spacing=0)
+        # The phone is laid out at its real size and drawn scaled, so it fits small screens.
+        scaler = ft.Container(body, left=0, top=0, width=d.width + 2 * d.bezel, height=d.height + 2 * d.bezel,
+                              scale=ft.Scale(self.zoom, alignment=ft.Alignment.TOP_LEFT))
+        w, h = self.size
+        holder = ft.Container(ft.Stack([scaler], clip_behavior=ft.ClipBehavior.NONE), width=w, height=h)
+        self._built = (scaler, holder)
+        return ft.View(route=route, controls=[holder], padding=0, bgcolor=ft.Colors.TRANSPARENT, spacing=0)
 
     def wrap(self, view: ft.View, can_go_back: bool) -> ft.View:
         """One screen inside its own phone body (for screenshots and tests)."""

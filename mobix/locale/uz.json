@@ -73,5 +73,12 @@
   "Wrong username or password.": "Foydalanuvchi nomi yoki parol noto'g'ri.",
   "Yes": "Ha",
   "You can't delete the account you are signed in with.": "Hozir kirib turgan hisobingizni o'chira olmaysiz.",
-  "{n} rows": "{n} ta yozuv"
+  "{n} rows": "{n} ta yozuv",
+  "Administration": "Boshqaruv paneli",
+  "Dashboard": "Bosh sahifa",
+  "Light mode": "Kunduzgi rejim",
+  "Dark mode": "Tungi rejim",
+  "Welcome, {name}": "Xush kelibsiz, {name}",
+  "it edits this project's development database": "bu loyihaning ishlab chiqish bazasini tahrirlaydi",
+  "rows": "ta yozuv"
 }

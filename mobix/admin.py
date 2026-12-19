@@ -38,6 +38,7 @@ class ModelAdmin:
     readonly_fields: list[str] | tuple[str, ...] = ()
     ordering: list[str] | tuple[str, ...] = ()
     list_per_page: int = 50
+    icon: str | None = None          # sidebar icon: users, box, cart, receipt, note, tag, chat, check, contacts, folder, star
 
     def __init__(self, model: type[db.Model], **options: Any) -> None:
         self.model = model

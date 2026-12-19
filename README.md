@@ -42,7 +42,7 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 | Data that survives       | `models.py` with a small ORM over SQLite; tables are created for you     |
 | Accounts                 | `mobix.auth`: sign up, log in, log out, `@login_required`, sessions      |
 | Forms                    | `mobix.forms`: validation with errors under each field, `ModelForm`      |
-| An admin website         | `mobix.admin`: in your browser, search, filters, add, edit, delete, staff only |
+| An admin website         | `mobix.admin`: in your browser, with a sidebar of your apps and models, dashboard, search, filters, add, edit, delete, light and dark themes, works on small screens; staff only |
 | Safe defaults            | scrypt password hashes, login throttling, parameterised SQL, `mobix check` |
 | Talking to a server      | `mobix.http`: HTTPS/JSON client; `request.background()` keeps the UI smooth |
 | Small saved settings     | `mobix.storage`: `storage.set("theme", "dark")`, kept across restarts     |
@@ -233,7 +233,7 @@ mobix runserver --device iphone15    # pixel7 (default), iphone15, small, fold
 mobix runserver --no-frame           # a plain window
 ```
 
-Set `PREVIEW_DEVICE` in `settings.py` to make a device your default.
+Set `PREVIEW_DEVICE` in `settings.py` to make a device your default. On a small screen the preview window scales the phone down to fit the screen's height; **Ctrl +**, **Ctrl −** and **Ctrl 0** zoom it, and Mobix remembers the size (`MOBIX_PREVIEW_ZOOM=0.8` sets it by hand).
 
 **It moves like a phone.** The phone body is drawn once and stays. Opening a screen slides it in from the right while the one below moves a little to the left, like Android; Back slides it out and the screen underneath is exactly as you left it (scroll position, typed text). Switching tabs, `request.refresh()` and hot reload redraw the screen in place: nothing closes and opens again. In the built app the same rule holds: a refresh changes the page that is already open instead of pushing a new one.
 
@@ -330,7 +330,7 @@ admin.site.register(Tag)            # default options
 
 **The admin is a website, not part of the app.** `python manage.py runserver` starts it next to the preview and prints its address, http://127.0.0.1:8000/admin/ (or run only `mobix admin`). Open it in your browser and sign in with an account from `python manage.py createsuperuser`. Models are grouped by app; every registered model gets a list with search, filters and pages, and add, edit and delete forms; users get a "new password" field and passwords are never shown. It works on the project's development database. Nothing of it goes into the APK and the phone app has no admin screens; if your app needs its own management screens, build them as normal Mobix screens.
 
-`ModelAdmin` options: `list_display`, `search_fields`, `list_filter` (boolean and foreign key fields), `fields`, `exclude`, `readonly_fields`, `ordering`, `list_per_page`. `admin.site.register()`, `admin.site.unregister()`, `admin.site.is_registered()` work as in Django.
+`ModelAdmin` options: `list_display`, `search_fields`, `list_filter` (boolean and foreign key fields), `fields`, `exclude`, `readonly_fields`, `ordering`, `list_per_page`, `icon` (sidebar icon: `users`, `box`, `cart`, `receipt`, `note`, `tag`, `folder`, `chat`, `check`, `contacts`, `star`, `table`; guessed from the model name when left out). `admin.site.register()`, `admin.site.unregister()`, `admin.site.is_registered()` work as in Django.
 
 ```python
 from mobix import Screen, auth, forms, ui

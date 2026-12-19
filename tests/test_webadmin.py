@@ -212,3 +212,22 @@ def test_createsuperuser_like_django(project, monkeypatch, capsys):
     assert "Warning:" in out                                  # weak password: a warning, not a refusal
     u = auth.User.objects.get(username="xudikk")
     assert u.is_staff and u.check_password("123")
+
+
+def test_dashboard_sidebar_and_theme(server):
+    auth.create_user("boss", "tea-garden-42", is_staff=True)
+    b = Browser(server)
+    b.login("boss", "tea-garden-42")
+    r, page = b.request("GET", "/admin/")
+    assert r.status == 200 and 'class="side"' in page and 'href="/admin/notes_note/"' in page
+    assert 'data-theme="auto"' in page and "<svg" in page  # icons are inline, no scripts or CDN
+    r, page = b.request("GET", "/admin/notes_note/")
+    assert 'class="on"' in page.split('href="/admin/notes_note/"')[1][:20]  # current model is highlighted
+    r, _ = b.request("GET", "/admin/theme/?t=dark&next=/admin/notes_note/")
+    assert r.status == 303 and r.headers["Location"] == "/admin/notes_note/"
+    r, page = b.request("GET", "/admin/")
+    assert 'data-theme="dark"' in page
+    r, _ = b.request("GET", "/admin/theme/?t=dark&next=https://evil.example/")
+    assert r.headers["Location"] == "/admin/"  # no open redirect
+    r, css = b.request("GET", "/admin/static/admin.css")
+    assert "@media (max-width:920px)" in css and "[data-theme=dark]" in css

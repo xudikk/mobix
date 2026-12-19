@@ -192,11 +192,11 @@ def test_phone_frame(make_project, fake_page, monkeypatch, device):
     make_project("shop")
     app = MobixApp(fake_page, dev=True)
     d = DEVICES[device]
-    assert fake_page.window.frameless and fake_page.window.width == d.width + 2 * d.bezel
+    assert fake_page.window.frameless and fake_page.window.width == round((d.width + 2 * d.bezel) * app.frame.zoom)
     app.start()
     assert len(fake_page.views) == 1
     outer = fake_page.views[0]
-    body = outer.controls[0]
+    body = app.frame._scaler.content
     assert body.border_radius == d.corner + d.bezel  # rounded phone, not a box
     pagelets = find(outer, ft.Pagelet)
     assert pagelets and pagelets[0].navigation_bar is not None
@@ -253,3 +253,25 @@ def test_navigation_keeps_pages_alive(make_project, fake_page):
     assert fake_page.views[0] is home and len(fake_page.views) == 2
     app.back()
     assert (len(fake_page.views) == 1 and fake_page.views[0] is home)
+
+
+def test_preview_fits_small_screens(make_project, fake_page, monkeypatch, tmp_path):
+    from mobix import device
+
+    monkeypatch.setattr(device, "ZOOM_FILE", str(tmp_path / "preview.json"))
+    monkeypatch.setenv("MOBIX_DEVICE", "pixel7")
+    monkeypatch.setenv("MOBIX_SCREEN_HEIGHT", "720")          # a small laptop: 768 px minus the taskbar
+    make_project("notes")
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    assert fake_page.window.height <= 720 - 16 and app.frame.zoom < 1
+    assert app.frame._scaler.scale.scale == app.frame.zoom    # drawn smaller, laid out at 412 x 915
+    key = lambda k: type("K", (), {"key": k, "ctrl": True, "meta": False})()
+    before = app.frame.zoom
+    app.frame._on_key(key("-"))
+    assert app.frame.zoom == round(before - 0.1, 2) and fake_page.window.height < 720
+    assert (tmp_path / "preview.json").exists()               # remembered for next time
+    app.frame._on_key(key("0"))
+    assert app.frame.zoom == before                           # fit to the screen again
+    monkeypatch.setenv("MOBIX_SCREEN_HEIGHT", "1400")
+    assert device.fit_zoom(device.DEVICES["pixel7"], 1400) == 1.0   # big screens: real size

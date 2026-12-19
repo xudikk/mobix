@@ -73,5 +73,12 @@
   "Wrong username or password.": "Неверное имя пользователя или пароль.",
   "Yes": "Да",
   "You can't delete the account you are signed in with.": "Нельзя удалить учётную запись, под которой вы вошли.",
-  "{n} rows": "Записей: {n}"
+  "{n} rows": "Записей: {n}",
+  "Administration": "Администрирование",
+  "Dashboard": "Главная",
+  "Light mode": "Светлая тема",
+  "Dark mode": "Тёмная тема",
+  "Welcome, {name}": "Добро пожаловать, {name}",
+  "it edits this project's development database": "изменяет базу данных разработки этого проекта",
+  "rows": "записей"
 }
