@@ -12,28 +12,19 @@ from mobix.scaffold import TEMPLATES, create_app, create_project
 
 from .test_app import find, texts
 
-PROJECT_MODULES = ("settings", "urls", "views", "models", "contacts", "contacts.models", "contacts.views",
-                   "contacts.urls")
+from .conftest import open_project, purge_modules
 
 
 @pytest.fixture
 def make_project(tmp_path, monkeypatch):
     def make(template):
         path = create_project("demo", directory=str(tmp_path / template), template=template)
-        monkeypatch.chdir(path)
-        monkeypatch.syspath_prepend(str(path))
-        monkeypatch.setenv("MOBIX_PROJECT_DIR", str(path))
-        for m in PROJECT_MODULES:
-            sys.modules.pop(m, None)
-        settings.reload()
-        db.registry.clear()
-        db.connection.use(":memory:")
+        open_project(path, monkeypatch)
         i18n.reset()
         return path
 
     yield make
-    for m in PROJECT_MODULES:
-        sys.modules.pop(m, None)
+    purge_modules(tmp_path)
     db.registry.clear()
     db.connection.close()
     settings.reload()
@@ -68,7 +59,7 @@ def test_todo(make_project, fake_page):
     field = find(view, ft.TextField)[0]
     field.value = "Ship Mobix 0.4"
     field.on_submit(None)
-    import models
+    from tasks import models
 
     task = models.Task.objects.get(title="Ship Mobix 0.4")
     assert task.priority == 2 and "Ship Mobix 0.4" in texts(fake_page.views[-1])
@@ -104,10 +95,10 @@ def test_shop(make_project, fake_page):
     make_project("shop")
     app = MobixApp(fake_page, dev=True)
     app.start()
-    import models
+    from shop import models
 
     assert models.Product.objects.count() == 6  # seeded on first start
-    assert models.Product._meta.table == "product"
+    assert models.Product._meta.table == "shop_product"   # app tables are named after the app, like Django
     buy = [b for b in find(fake_page.views[-1], ft.IconButton) if b.icon == ft.Icons.ADD_SHOPPING_CART]
     buy[0].on_click(None)
     buy[0].on_click(None)
@@ -130,11 +121,10 @@ def test_shop(make_project, fake_page):
 
 def test_chat(make_project, fake_page):
     path = make_project("chat")
-    assert 'CHAT_API_URL = ""' in (path / "settings.py").read_text()
+    assert 'CHAT_API_URL = ""' in (path / "demo" / "settings.py").read_text()
     app = MobixApp(fake_page, dev=True)
     app.start()
-    import models
-    import views
+    from chat import models, views
 
     views.time.sleep = lambda s: None  # no waiting in tests
     field = find(fake_page.views[-1], ft.TextField)[0]
@@ -152,15 +142,19 @@ def test_startapp(make_project, fake_page, capsys):
     assert main(["startapp", "contacts"]) == 0
     out = capsys.readouterr().out
     assert 'Added "contacts" to INSTALLED_APPS' in out and 'include("contacts.urls")' in out
-    assert '"mobix.auth", "mobix.admin", "contacts"' in (path / "settings.py").read_text()
-    assert '*include("contacts.urls"),' in (path / "urls.py").read_text()
+    settings_text = (path / "demo" / "settings.py").read_text()
+    assert '    "home",\n    "contacts",\n]' in settings_text           # one app per line, like Django
+    assert 'path("contacts/", include("contacts.urls")),' in (path / "demo" / "urls.py").read_text()
+    for f in ("__init__.py", "admin.py", "apps.py", "models.py", "tests.py", "urls.py", "views.py"):
+        assert (path / "contacts" / f).exists(), f
+    assert "@admin.register(ContactsItem)" in (path / "contacts" / "admin.py").read_text()
     assert main(["startapp", "contacts"]) == 1  # exists
     assert main(["startapp", "class"]) == 1  # keyword
     assert main(["startapp", "json"]) == 1  # clashes with a module
 
     settings.reload()
     app = MobixApp(fake_page, dev=True)
-    app.navigate("contacts-index", replace=True)
+    app.navigate("contacts:index", replace=True)
     view = fake_page.views[-1]
     assert view.appbar.title.value == "Contacts" and not errors_on(fake_page)
     field = find(view, ft.TextField)[0]

@@ -71,6 +71,14 @@ def stage_project(project: Path, clean: bool = False) -> Path:
         else:
             entry.unlink()
     shutil.copytree(project, stage, ignore=_ignore, dirs_exist_ok=True)
+    if not (stage / "main.py").exists():  # Django layout: the phone starts the app from here
+        from .scaffold import settings_module
+
+        (stage / "main.py").write_text(
+            '"""Written by mobix build: starts the app on the phone."""\n'
+            "import os\n\n"
+            f'os.environ.setdefault("MOBIX_SETTINGS_MODULE", "{settings_module(project)}")\n\n'
+            "import mobix\n\nmobix.run()\n", encoding="utf-8")
     runtime = Path(__file__).parent
     shutil.copytree(runtime, stage / "mobix",
                     ignore=shutil.ignore_patterns("__pycache__", "templates", "*.pyc", "webadmin.py"))  # the admin website never ships

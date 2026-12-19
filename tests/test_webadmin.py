@@ -85,41 +85,41 @@ def test_host_and_csrf_checks(server):
     r, _ = b.request("GET", "/admin/login/", headers={"Host": "evil.example:80"})
     assert r.status == 400  # DNS rebinding: only 127.0.0.1 / localhost
     b.login("boss", "tea-garden-42")
-    r, _ = b.request("POST", "/admin/note/add/", {"title": "x", "csrf": "forged"})
+    r, _ = b.request("POST", "/admin/notes_note/add/", {"title": "x", "csrf": "forged"})
     assert r.status == 403
-    r, page = b.request("GET", "/admin/note/add/")
-    r, _ = b.request("POST", "/admin/note/add/", {"title": "x", "csrf": b.csrf(page)},
+    r, page = b.request("GET", "/admin/notes_note/add/")
+    r, _ = b.request("POST", "/admin/notes_note/add/", {"title": "x", "csrf": b.csrf(page)},
                      headers={"Origin": "http://evil.example"})
     assert r.status == 403
-    assert db.registry["note"].objects.count() == 0
+    assert db.registry["notes_note"].objects.count() == 0
 
 
 def test_add_search_edit_delete(server):
-    import models
+    from notes import models
 
     auth.create_user("boss", "tea-garden-42", is_staff=True)
     b = Browser(server)
     b.login("boss", "tea-garden-42")
-    r, page = b.request("GET", "/admin/note/add/")
+    r, page = b.request("GET", "/admin/notes_note/add/")
     token = b.csrf(page)
-    r, page = b.request("POST", "/admin/note/add/", {"title": "", "csrf": token})
+    r, page = b.request("POST", "/admin/notes_note/add/", {"title": "", "csrf": token})
     assert r.status == 400 and "This field is required." in page  # validation shown, nothing saved
-    r, _ = b.request("POST", "/admin/note/add/", {"title": "Milk <b>", "body": "2 litres", "done": "on",
+    r, _ = b.request("POST", "/admin/notes_note/add/", {"title": "Milk <b>", "body": "2 litres", "done": "on",
                                                   "csrf": token})
     assert r.status == 303
     models.Note.objects.create(title="Bread")
     note = models.Note.objects.get(title="Milk <b>")
     assert note.done is True and note.body == "2 litres"
-    r, page = b.request("GET", "/admin/note/?q=milk")
+    r, page = b.request("GET", "/admin/notes_note/?q=milk")
     assert "Milk &lt;b&gt;" in page and "Bread" not in page  # searched and escaped
-    r, page = b.request("GET", "/admin/note/?done=1")
+    r, page = b.request("GET", "/admin/notes_note/?done=1")
     assert "Milk" in page and "Bread" not in page  # list filter
-    r, _ = b.request("POST", f"/admin/note/{note.pk}/", {"title": "Oat milk", "csrf": token})
+    r, _ = b.request("POST", f"/admin/notes_note/{note.pk}/", {"title": "Oat milk", "csrf": token})
     note = models.Note.objects.get(pk=note.pk)
     assert note.title == "Oat milk" and note.done is False  # unticked box = False
-    r, page = b.request("GET", f"/admin/note/{note.pk}/delete/")
+    r, page = b.request("GET", f"/admin/notes_note/{note.pk}/delete/")
     assert "Delete this row?" in page
-    r, _ = b.request("POST", f"/admin/note/{note.pk}/delete/", {"csrf": token})
+    r, _ = b.request("POST", f"/admin/notes_note/{note.pk}/delete/", {"csrf": token})
     assert r.status == 303 and not models.Note.objects.filter(pk=note.pk).exists()
 
 
@@ -145,8 +145,11 @@ def test_user_admin_never_shows_passwords(server):
 
 def test_admin_command_needs_the_apps(project, capsys, monkeypatch):
     from mobix.cli import main
-    (project / "settings.py").write_text((project / "settings.py").read_text().replace(
-        'INSTALLED_APPS = ["mobix.auth", "mobix.admin"]', "INSTALLED_APPS = []"))
+    settings_py = project / "mysite" / "settings.py"
+    text = settings_py.read_text()
+    start = text.index("INSTALLED_APPS = [")
+    end = text.index("]", start) + 1
+    settings_py.write_text(text[:start] + "INSTALLED_APPS = []" + text[end:])
     assert main(["admin"]) == 1
     assert "INSTALLED_APPS" in capsys.readouterr().out
 

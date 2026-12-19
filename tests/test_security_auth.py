@@ -80,7 +80,7 @@ def test_model_form(project):
 
     from mobix import db
 
-    models = importlib.import_module("models")
+    models = importlib.import_module("notes.models")
     db.migrate()
     NoteForm = forms.model_form(models.Note, fields=["title", "body", "done"])
     form = NoteForm()

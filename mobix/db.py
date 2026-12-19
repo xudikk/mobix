@@ -59,6 +59,8 @@ class Connection:
     def path(self) -> str:
         if self._path is None:
             name = settings.DATABASE
+            if name != ":memory:" and os.path.isabs(name) and os.environ.get("FLET_APP_STORAGE_DATA"):
+                name = os.path.basename(name)  # on the phone: BASE_DIR / "db.sqlite3" goes to the app's data folder
             self._path = name if name == ":memory:" or os.path.isabs(name) else os.path.join(data_dir(), name)
         return self._path
 

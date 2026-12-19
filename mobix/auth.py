@@ -103,7 +103,7 @@ def create_user(username: str, password: str, email: str = "", is_staff: bool = 
         raise ValueError("That username is taken")
     if not password:
         raise ValueError("A password is required")
-    problems = validate_password(password, username, settings.PASSWORD_MIN_LENGTH) if validate else []
+    problems = validate_password(password, username) if validate else []
     if problems:
         raise ValueError(" ".join(problems))
     user = User(username=username, email=email.strip().lower(), is_staff=is_staff)
@@ -212,7 +212,7 @@ class RegisterForm(forms.Form):
         data = self.cleaned_data
         if data["password"] != data["password2"]:
             raise forms.ValidationError(_("The passwords don't match."))
-        problems = validate_password(data["password"], data["username"], settings.PASSWORD_MIN_LENGTH)
+        problems = validate_password(data["password"], data["username"])
         if problems:
             raise forms.ValidationError(" ".join(problems))
         return data

@@ -1,6 +1,6 @@
 """Your data. Tables are created and updated automatically on start."""
 
-from mobix import admin, db
+from mobix import db
 from mobix.auth import User
 
 
@@ -52,8 +52,3 @@ def seed():
             Product(name="Buds Pro", price=79, stock=30, category=audio, description="Wireless earbuds."),
             Product(name="Studio Headphones", price=149, stock=10, category=audio, description="Over-ear, 30 h battery."),
         ])
-
-
-admin.register(Product, list_display=["name", "price", "stock"], search_fields=["name"])
-admin.register(Category)
-admin.register(Order, list_display=["created", "total"])

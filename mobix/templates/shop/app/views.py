@@ -6,7 +6,7 @@ Checkout needs an account (auth.login_required); the cart works without one.
 from mobix import Screen, Tab, auth, db, ui
 from mobix.i18n import _
 
-from models import CartItem, Category, Order, Product, seed
+from .models import CartItem, Category, Order, Product, seed
 
 CURRENCY = "$"
 

@@ -50,7 +50,7 @@ def test_sample_app_flow(project, fake_page):
     assert fake_page.window.width == 412 and fake_page.window.always_on_top
     app.start()
     home = fake_page.views[-1]
-    assert home.appbar.title.value == "Notes"
+    assert home.appbar.title.value == "Mysite"
     assert "No notes yet. Add your first one above." in texts(home)
 
     field = find(home, ft.TextField)[0]
@@ -91,7 +91,7 @@ def test_hot_reload_keeps_screen(project, fake_page):
     app = MobixApp(fake_page, dev=True)
     app.start()
     app.navigate("about")
-    views_py = project / "views.py"
+    views_py = project / "notes" / "views.py"
     views_py.write_text(views_py.read_text().replace('title=_("About")', 'title="About us"'))
     app.reload_code()
     assert [v.route for v in fake_page.views] == ["/", "/about"]
@@ -104,7 +104,7 @@ def test_hot_reload_keeps_screen(project, fake_page):
     # ...and fixing it brings the screens back.
     views_py.write_text(views_py.read_text().replace("\ndef broken(:\n", "\n"))
     app.reload_code()
-    assert fake_page.views[-1].appbar.title.value == "Notes"
+    assert fake_page.views[-1].appbar.title.value == "Mysite"
 
 
 def test_reloader_debounce(project, fake_page):
@@ -118,7 +118,7 @@ def test_reloader_debounce(project, fake_page):
     app = MobixApp(page, dev=True)
     r = Reloader(app, str(project), delay=0.05)
     for _ in range(5):
-        r.file_changed(str(project / "views.py"))
+        r.file_changed(str(project / "notes" / "views.py"))
     r.file_changed(str(project / "db.sqlite3"))
     r.file_changed(str(project / "build" / "x.py"))
     time.sleep(0.3)

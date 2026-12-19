@@ -1,6 +1,6 @@
 """Your data. Tables are created and updated automatically on start."""
 
-from mobix import admin, db
+from mobix import db
 
 
 class Contact(db.Model):
@@ -14,6 +14,3 @@ class Contact(db.Model):
 
     class Meta:
         ordering = ["-favorite", "name"]
-
-
-admin.register(Contact, list_display=["name", "phone", "company"], search_fields=["name", "phone", "email"])

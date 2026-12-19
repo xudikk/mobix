@@ -7,13 +7,17 @@ Routing, models, a live phone preview and a one-command APK, out of the box. Flu
 
 ```bash
 pip install mobix
-mobix new notes
-cd notes
-mobix runserver        # phone-shaped preview window + admin website, updates on every save
-mobix runserver --phone   # also on your real phone over Wi-Fi (scan the QR code)
-mobix build apk        # APKs to install: dist/notes-0.1.0-arm64-v8a.apk …
-mobix build aab        # Google Play bundle: dist/notes-0.1.0.aab
+mobix new mysite                     # like django-admin startproject
+cd mysite
+python manage.py runserver           # phone preview window + admin at http://127.0.0.1:8000/admin/
+python manage.py createsuperuser     # an account for the admin
+python manage.py startapp blog       # like Django: admin.py, apps.py, models.py, tests.py, urls.py, views.py
+python manage.py runserver --phone   # also on your real phone over Wi-Fi (scan the QR code)
+mobix build apk                      # APKs to install: dist/mysite-0.1.0-arm64-v8a.apk …
+mobix build aab                      # Google Play bundle: dist/mysite-0.1.0.aab
 ```
+
+`mobix <command>` and `python manage.py <command>` are the same thing.
 
 <p>
   <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-shop.png" width="200" alt="Shop template in the Mobix phone preview">
@@ -34,7 +38,7 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 
 | You need                 | Mobix gives you                                                          |
 |--------------------------|--------------------------------------------------------------------------|
-| Screens and navigation   | `urls.py` with `path("/notes/<int:pk>", views.detail, name="note")`      |
+| Screens and navigation   | `urls.py` with `path("notes/<int:pk>/", views.detail, name="detail")`, `include()`, `app_name` |
 | Data that survives       | `models.py` with a small ORM over SQLite; tables are created for you     |
 | Accounts                 | `mobix.auth`: sign up, log in, log out, `@login_required`, sessions      |
 | Forms                    | `mobix.forms`: validation with errors under each field, `ModelForm`      |
@@ -50,37 +54,50 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 | A Play Store–ready file  | `mobix sign` once, then every build is signed with your upload key       |
 | Native look and speed    | Flutter renders the UI (Material 3, 60 fps), on the phone and in preview |
 
-## A whole app in four files
+## A project, the Django way
 
-(`mobix new` writes these for you, plus a two-line `main.py` that calls `mobix.run()`.)
+`mobix new mysite` makes the same layout as `django-admin startproject`, plus one app with screens:
+
+```
+mysite/
+├── manage.py               # python manage.py runserver / startapp / createsuperuser / test / shell
+├── mysite/
+│   ├── __init__.py
+│   ├── settings.py         # INSTALLED_APPS, DATABASES, LANGUAGE_CODE, APP_NAME, APP_ID...
+│   └── urls.py             # path("", include("home.urls")), path("accounts/", include("mobix.auth.urls"))
+├── home/                   # an app (mobix startapp home)
+│   ├── __init__.py
+│   ├── admin.py            # @admin.register(Model)
+│   ├── apps.py             # class HomeConfig(AppConfig)
+│   ├── models.py
+│   ├── tests.py            # python manage.py test
+│   ├── urls.py
+│   └── views.py            # the screens
+├── locale/                 # uz.json, ru.json: your translations
+└── assets/                 # images; icon.png is the app icon
+```
+
+An app looks like a Django app. The views return screens instead of web pages:
 
 ```python
-# models.py
+# notes/models.py
 from mobix import db
 
 class Note(db.Model):
     title = db.CharField(max_length=200)
     done = db.BooleanField(default=False)
     created = db.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.title
 ```
 
 ```python
-# urls.py
-from mobix import path
-import views
-
-urlpatterns = [
-    path("/", views.home, name="home"),
-    path("/notes/<int:pk>", views.note_detail, name="note-detail"),
-]
-```
-
-```python
-# views.py
+# notes/views.py
 from mobix import Screen, ui
-from models import Note
+from .models import Note
 
-def home(request):
+def index(request):
     field = ui.TextField(hint_text="What needs doing?", expand=True)
 
     def add(e):
@@ -92,30 +109,79 @@ def home(request):
         body=[
             ui.Row([field, ui.IconButton(icon=ui.Icons.ADD, on_click=add)]),
             *[ui.ListTile(title=ui.Text(n.title),
-                          on_click=lambda e, pk=n.pk: request.navigate("note-detail", pk=pk))
+                          on_click=lambda e, pk=n.pk: request.navigate("notes:detail", pk=pk))
               for n in Note.objects.order_by("-created")],
         ],
     )
 
-def note_detail(request, pk):
+def detail(request, pk):
     note = Note.objects.get(pk=pk)
     return Screen(title=note.title, body=[ui.Text(f"Created {note.created:%d %b %Y}")])
 ```
 
 ```python
-# settings.py
+# notes/urls.py
+from mobix.urls import path
+from . import views
+
+app_name = "notes"
+urlpatterns = [
+    path("", views.index, name="index"),
+    path("<int:pk>/", views.detail, name="detail"),
+]
+```
+
+```python
+# notes/admin.py
+from mobix import admin
+from .models import Note
+
+@admin.register(Note)
+class NoteAdmin(admin.ModelAdmin):
+    list_display = ["title", "done", "created"]
+    search_fields = ["title"]
+    list_filter = ["done"]
+```
+
+```python
+# mysite/urls.py
+from mobix.urls import include, path
+
+urlpatterns = [
+    path("notes/", include("notes.urls")),
+    path("accounts/", include("mobix.auth.urls")),   # login, register, account
+]
+```
+
+```python
+# mysite/settings.py (the parts you change most)
 APP_NAME = "Notes"
 APP_ID = "com.mycompany.notes"
-VERSION = "1.0.0"
+INSTALLED_APPS = ["mobix.admin", "mobix.auth", "notes"]
+DATABASES = {"default": {"ENGINE": "mobix.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
+LANGUAGE_CODE = "en"
+```
+
+```python
+# notes/tests.py
+from mobix.test import TestCase
+from .models import Note
+
+class NoteTests(TestCase):
+    def test_list(self):
+        Note.objects.create(title="Milk")
+        self.assertIn("Milk", self.open("notes:index").texts)
 ```
 
 ## Commands
+
+Every command also runs as `python manage.py <command>` inside a project.
 
 | Command                    | What it does                                                                      |
 |----------------------------|-----------------------------------------------------------------------------------|
 | `mobix new <name> [--template t] [--id com.x.app]` | Create a working project from a template (`blank` by default) |
 | `mobix templates`          | List templates: blank, notes, todo, crud, shop, chat                             |
-| `mobix startapp <name>`    | Add an app (models, views, urls) to the project, wired into settings and urls     |
+| `mobix startapp <name>`    | Add an app like Django's (admin.py, apps.py, models.py, tests.py, urls.py, views.py), added to INSTALLED_APPS and the project's urls.py |
 | `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web`, `--no-admin` |
 | `mobix admin`              | Only the admin website: http://127.0.0.1:8000/admin/ (`--port`)                  |
 | `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
@@ -123,6 +189,8 @@ VERSION = "1.0.0"
 | `mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
 | `mobix sign`               | Create your upload key once (you type the password); builds are signed from then on |
 | `mobix createsuperuser`    | Create a staff account for the admin, like Django: the password shows as `*`, a weak one gets a warning you can skip |
+| `mobix test [app]`         | Run the apps' `tests.py` (unittest), each test with a fresh in-memory database    |
+| `mobix shell`              | A Python shell with your models loaded                                            |
 | `mobix check`              | Security and release checklist (app id, signing key, secrets in code, risky permissions) |
 | `mobix doctor`             | Check what building needs                                                         |
 
@@ -151,10 +219,10 @@ Every template is English with Uzbek and Russian translations, and each one is t
 Like Django, a bigger project is split into apps:
 
 ```bash
-mobix startapp products
+python manage.py startapp products
 ```
 
-This creates `products/` with `models.py`, `views.py` and `urls.py`, adds `"products"` to `INSTALLED_APPS` and `*include("products.urls")` to `urls.py`. App tables are named after the app (`products_product`), app screens live under `/products`, and hot reload sees edits inside apps too.
+This creates `products/` with `admin.py`, `apps.py`, `models.py`, `tests.py`, `urls.py` and `views.py`, adds `"products"` to `INSTALLED_APPS` and `path("products/", include("products.urls"))` to the project's `urls.py`. App tables are named after the app (`products_product`), route names get the app's namespace (`request.navigate("products:index")`), and hot reload sees edits inside apps too. Like Django, Mobix imports each app's `admin.py`, and an `AppConfig.ready()` in `apps.py` runs at start.
 
 ## The phone preview
 
@@ -180,19 +248,6 @@ prints your computer's address and a QR code. Scan it with the phone's camera (p
 ## Look and feel
 
 Apps use Material 3 out of the box: a color scheme from `THEME_COLOR`, rounded cards (20 px), filled rounded text fields, pill buttons, floating snack bars, rounded dialogs, a 72 px navigation bar and predictive back animations on Android. `THEME_MODE = "system"` follows the phone's light or dark mode. Switch the language with `ui.LanguagePicker(request)`.
-
-## Project layout
-
-```
-notes/
-├── main.py        # entry point (calls mobix.run())
-├── settings.py    # name, Android id, version, theme, permissions
-├── urls.py        # every screen, by URL
-├── views.py       # the screens
-├── models.py      # your data
-├── locale/        # uz.json, ru.json: your translations
-└── assets/        # images; icon.png is the app icon
-```
 
 ## API in one page
 
@@ -258,21 +313,24 @@ storage.set("theme", "dark"); storage.get("theme", "system")
 New projects come with them turned on:
 
 ```python
-# settings.py
-INSTALLED_APPS = ["mobix.auth", "mobix.admin"]
+# mysite/settings.py
+INSTALLED_APPS = ["mobix.admin", "mobix.auth", "notes"]
+LOGIN_URL = "login"                 # where @login_required sends people (a route name or a URL)
 
-# urls.py
-from mobix import auth, path
-urlpatterns = [..., *auth.urls]                # /login /register /account
+# mysite/urls.py
+urlpatterns = [..., path("accounts/", include("mobix.auth.urls"))]   # /accounts/login, /register, /account
 
-# models.py
-from mobix import admin
-admin.register(Note, list_display=["title", "done"], search_fields=["title"], list_filter=["done"])
+# notes/admin.py
+@admin.register(Note)
+class NoteAdmin(admin.ModelAdmin):
+    list_display = ["title", "done"]
+
+admin.site.register(Tag)            # default options
 ```
 
-**The admin is a website, not part of the app.** `mobix runserver` starts it next to the preview and prints its address, http://127.0.0.1:8000/admin/ (or run only `mobix admin`). Open it in your browser and sign in with a staff account (`mobix createsuperuser`). Every registered model gets a list with search, filters and pages, and add, edit and delete forms; users get a "new password" field and passwords are never shown. It works on the project's development database. Nothing of it goes into the APK and the phone app has no admin screens; if your app needs its own management screens, build them as normal Mobix screens.
+**The admin is a website, not part of the app.** `python manage.py runserver` starts it next to the preview and prints its address, http://127.0.0.1:8000/admin/ (or run only `mobix admin`). Open it in your browser and sign in with an account from `python manage.py createsuperuser`. Models are grouped by app; every registered model gets a list with search, filters and pages, and add, edit and delete forms; users get a "new password" field and passwords are never shown. It works on the project's development database. Nothing of it goes into the APK and the phone app has no admin screens; if your app needs its own management screens, build them as normal Mobix screens.
 
-`register()` options: `list_display`, `search_fields`, `list_filter` (boolean and foreign key fields), `fields`, `exclude`, `readonly_fields`, `ordering`, `list_per_page`.
+`ModelAdmin` options: `list_display`, `search_fields`, `list_filter` (boolean and foreign key fields), `fields`, `exclude`, `readonly_fields`, `ordering`, `list_per_page`. `admin.site.register()`, `admin.site.unregister()`, `admin.site.is_registered()` work as in Django.
 
 ```python
 from mobix import Screen, auth, forms, ui
@@ -370,9 +428,9 @@ The key lives in your home folder, not in the project, so it never ends up in gi
 
 ## What works today
 
-Tested (`pytest`, 61 tests) and run for real:
+Tested (`pytest`, 75 tests) and run for real:
 
-- `mobix new`, the generated app, routing, navigation, the ORM and auto-migration
+- `mobix new` and `startapp` in Django's layout, `python manage.py` commands, every template's own `tests.py`, routing, navigation, the ORM and auto-migration
 - `mobix runserver` in a real Flutter desktop window: navigation with sliding screens, tabs, refresh in place, and hot reload in ~30 ms
 - `mobix runserver --phone`: the app served over the network with the QR code; the desktop window connected to that server like a phone does (a phone's browser itself was not tested here)
 - the admin website: sign-in, search, filters, add, edit, delete, CSRF and Host checks, over real HTTP

@@ -1,9 +1,12 @@
 """Project settings, Django style.
 
-A Mobix project has a ``settings.py`` module next to ``main.py``. Every
-upper-case name in it becomes an attribute of :data:`mobix.settings`.
-Anything not set there falls back to the defaults below, so a brand-new
-project works with an empty settings file.
+A project made by ``mobix new mysite`` keeps them in ``mysite/settings.py``;
+``manage.py`` points ``MOBIX_SETTINGS_MODULE`` at it, like
+``DJANGO_SETTINGS_MODULE``. Every upper-case name there becomes an attribute
+of :data:`mobix.conf.settings`; anything not set falls back to the defaults
+below. Django's names work as you'd expect: ``DATABASES``, ``LANGUAGE_CODE``,
+``LANGUAGES`` (codes or ``(code, name)`` pairs), ``LOGIN_URL``,
+``LOGIN_REDIRECT_URL`` and ``AUTH_PASSWORD_VALIDATORS``.
 """
 
 from __future__ import annotations
@@ -30,12 +33,13 @@ DEFAULTS: dict[str, Any] = {
     # Database (SQLite). Relative paths live in the app's data folder.
     "DATABASE": "db.sqlite3",
     "MODELS_MODULE": "models",
-    # Accounts (mobix.auth)
-    "LOGIN_ROUTE": "/login",
+    # Accounts (mobix.auth). LOGIN_ROUTE / LOGIN_REDIRECT take a route name or a URL.
+    "LOGIN_ROUTE": "login",
     "LOGIN_REDIRECT": "/",
     "SESSION_DAYS": 30,
     "AUTH_ALLOW_REGISTER": True,
     "PASSWORD_MIN_LENGTH": 8,
+    "AUTH_PASSWORD_VALIDATORS": None,   # None = all four checks with PASSWORD_MIN_LENGTH
     # Languages (mobix.i18n): translations in locale/<code>.json
     "LANGUAGE": "en",
     "LANGUAGES": ["en", "uz", "ru"],
@@ -55,6 +59,15 @@ DEFAULTS: dict[str, Any] = {
 }
 
 ENV_SETTINGS_MODULE = "MOBIX_SETTINGS_MODULE"
+_MISSING = object()
+
+# Mobix name -> Django name read when the Mobix one isn't set.
+DJANGO_NAMES = {
+    "LANGUAGE": "LANGUAGE_CODE",
+    "DATABASE": "DATABASES",
+    "LOGIN_ROUTE": "LOGIN_URL",
+    "LOGIN_REDIRECT": "LOGIN_REDIRECT_URL",
+}
 
 
 class Settings:
@@ -84,15 +97,29 @@ class Settings:
         """Override settings in code (handy for tests and scripts)."""
         self._overrides.update(values)
 
-    def __getattr__(self, key: str) -> Any:
-        if key.startswith("_"):
-            raise AttributeError(key)
+    def _raw(self, key: str) -> Any:
         if key in self._overrides:
             return self._overrides[key]
         if not self._loaded:
             self._load()
         if self._module is not None and hasattr(self._module, key):
             return getattr(self._module, key)
+        return _MISSING
+
+    def __getattr__(self, key: str) -> Any:
+        if key.startswith("_"):
+            raise AttributeError(key)
+        value = self._raw(key)
+        if value is _MISSING and key in DJANGO_NAMES:   # Django's name for the same setting
+            value = self._raw(DJANGO_NAMES[key])
+            if value is not _MISSING and key == "DATABASE":
+                value = value.get("default", {}).get("NAME", DEFAULTS["DATABASE"])
+        if value is not _MISSING:
+            if key == "LANGUAGES":
+                value = [v[0] if isinstance(v, (list, tuple)) else v for v in value]
+            if key == "DATABASE":
+                value = str(value)
+            return value
         if key in DEFAULTS:
             return DEFAULTS[key]
         raise AttributeError(f"Setting {key!r} is not defined")

@@ -80,16 +80,38 @@ def burn_time() -> None:
     check_password("not-the-password", _DUMMY_HASH)
 
 
-def validate_password(password: str, username: str = "", min_length: int = 8) -> list[str]:
-    """Return a list of problems (empty list = good password)."""
+def validate_password(password: str, username: str = "", min_length: int | None = None) -> list[str]:
+    """Return a list of problems (empty list = good password).
+
+    Which checks run follows ``AUTH_PASSWORD_VALIDATORS`` in settings, like Django
+    (``[]`` turns them all off); without that setting all four run with
+    ``PASSWORD_MIN_LENGTH``.
+    """
+    checks = {"UserAttributeSimilarityValidator": {}, "MinimumLengthValidator": {},
+              "CommonPasswordValidator": {}, "NumericPasswordValidator": {}}
+    try:
+        from .conf import settings
+
+        configured = getattr(settings, "AUTH_PASSWORD_VALIDATORS", None)
+        default_length = int(settings.PASSWORD_MIN_LENGTH)
+    except Exception:
+        configured, default_length = None, 8
+    if configured is not None:
+        checks = {}
+        for item in configured:
+            name = str(item.get("NAME", "")).rsplit(".", 1)[-1]
+            checks[name] = dict(item.get("OPTIONS") or {})
+    length = min_length if min_length is not None else int(
+        checks.get("MinimumLengthValidator", {}).get("min_length", default_length))
     problems = []
-    if len(password) < min_length:
-        problems.append(_("Use at least {n} characters.", n=min_length))
-    if password.isdigit():
+    if "MinimumLengthValidator" in checks and len(password) < length:
+        problems.append(_("Use at least {n} characters.", n=length))
+    if "NumericPasswordValidator" in checks and password.isdigit():
         problems.append(_("Don't use only numbers."))
-    if password.lower() in COMMON_PASSWORDS:
+    if "CommonPasswordValidator" in checks and password.lower() in COMMON_PASSWORDS:
         problems.append(_("This password is too common."))
-    if username and len(username) >= 3 and username.lower() in password.lower():
+    if ("UserAttributeSimilarityValidator" in checks and username and len(username) >= 3
+            and username.lower() in password.lower()):
         problems.append(_("Don't put your username in the password."))
     return problems
 

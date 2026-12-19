@@ -3,7 +3,7 @@
 from mobix import Screen, Tab, db, ui
 from mobix.i18n import _
 
-from models import PRIORITIES, Task
+from .models import PRIORITIES, Task
 
 TABS = [
     Tab("All", "/", ui.Icons.LIST),

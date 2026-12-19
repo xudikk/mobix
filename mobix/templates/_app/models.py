@@ -1,11 +1,11 @@
-"""Data for the {{app}} app. Tables are named {{app}}_<model> automatically."""
+from mobix import db
 
-from mobix import admin, db
+# Create your models here. Tables ({{app}}_<model>) are created and updated on start.
 
 
 class {{App}}Item(db.Model):
     name = db.CharField(max_length=120)
     created = db.DateTimeField(auto_now_add=True)
 
-
-admin.register({{App}}Item, list_display=["name", "created"], search_fields=["name"])
+    def __str__(self):
+        return self.name

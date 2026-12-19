@@ -7,7 +7,7 @@ preview window redraws in place.
 from mobix import Screen, Tab, ui
 from mobix.i18n import _
 
-from models import Note
+from .models import Note
 
 # Bottom navigation shared by the main screens (labels are translated when drawn).
 TABS = [

@@ -177,6 +177,7 @@ header nav{margin-left:auto;display:flex;align-items:center;gap:14px;color:var(-
 main{max-width:1100px;margin:24px auto;padding:0 20px}h1{font-size:24px;margin:0 0 16px}
 .crumbs{color:var(--muted);font-size:14px;margin-bottom:8px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+h2.group{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 0 10px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
 .card h2{font-size:16px;margin:0 0 4px}.card .n{color:var(--muted);font-size:14px}
 .card .links{margin-top:10px;display:flex;gap:12px;font-size:14px}
@@ -500,21 +501,25 @@ class AdminHandler(BaseHTTPRequestHandler):
         self.send(HTTPStatus.OK if not error else HTTPStatus.UNAUTHORIZED, self.page(None, self.t("Log in"), body))
 
     def index(self, user: Any) -> None:
-        from . import admin
+        from . import admin, apps
 
-        cards = []
+        groups: dict[str, list[str]] = {}
         for slug, ma in sorted(admin.site.items(), key=lambda kv: kv[1].title.lower()):
             try:
                 count = self.t("{n} rows", n=ma.model.objects.count())
             except sqlite3.OperationalError:  # table not created yet: run mobix migrate
                 count = self.t("Run mobix migrate")
-            cards.append(
+            label = ma.app_label.rsplit(".", 1)[-1]
+            cfg = apps.registry.get(label)
+            heading = cfg.verbose_name if cfg else label.replace("_", " ").title()
+            groups.setdefault(heading, []).append(
                 f'<div class="card"><h2><a href="/admin/{esc(slug)}/">{esc(self.t(ma.title))}</a></h2>'
                 f'<div class="n">{esc(count)}</div>'
                 f'<div class="links"><a href="/admin/{esc(slug)}/">{esc(self.t("Open"))}</a>'
                 f'<a href="/admin/{esc(slug)}/add/">+ {esc(self.t("Add"))}</a></div></div>')
-        body = f"<h1>{esc(self.t('Admin'))}</h1>" + (
-            f'<div class="cards">{"".join(cards)}</div>' if cards else
+        sections = "".join(f'<h2 class="group">{esc(self.t(h))}</h2><div class="cards">{"".join(cards)}</div>'
+                           for h, cards in sorted(groups.items(), key=lambda kv: (kv[0] == "Accounts", kv[0])))
+        body = f"<h1>{esc(self.t('Admin'))}</h1>" + (sections or
             f'<p class="muted">{esc(self.t("Nothing registered yet. Use admin.register(Model)."))}</p>')
         self.send(HTTPStatus.OK, self.page(user, self.t("Admin"), body))
 
@@ -627,8 +632,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             if is_user and (new_password or obj is None):
                 from .security import validate_password
 
-                problems = validate_password(new_password, str(values.get("username", "")),
-                                             int(settings.PASSWORD_MIN_LENGTH))
+                problems = validate_password(new_password, str(values.get("username", "")))
                 if problems:
                     errors["new_password"] = " ".join(self.t(p) for p in problems)
             if not errors:

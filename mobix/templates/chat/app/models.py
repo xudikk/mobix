@@ -1,6 +1,6 @@
 """Your data. Tables are created and updated automatically on start."""
 
-from mobix import admin, db
+from mobix import db
 
 
 class Message(db.Model):
@@ -10,6 +10,3 @@ class Message(db.Model):
 
     class Meta:
         ordering = ["created"]
-
-
-admin.register(Message, list_display=["text", "mine", "created"], search_fields=["text"])

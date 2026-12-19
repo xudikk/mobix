@@ -1,15 +1,26 @@
 """URL routing, the Django way.
 
-    # urls.py
-    from mobix import path
-    from . import views   # or: import views
+    # mysite/urls.py
+    from mobix.urls import include, path
 
     urlpatterns = [
-        path("/", views.home, name="home"),
-        path("/notes/<int:pk>", views.note_detail, name="note-detail"),
+        path("", include("notes.urls")),
+        path("accounts/", include("mobix.auth.urls")),   # login, register, account
     ]
 
-Converters: ``<str:x>`` (default), ``<int:x>``, ``<slug:x>``, ``<path:x>``.
+    # notes/urls.py
+    from mobix.urls import path
+    from . import views
+
+    app_name = "notes"                        # optional namespace: reverse("notes:detail")
+    urlpatterns = [
+        path("", views.index, name="index"),
+        path("<int:pk>/", views.detail, name="detail"),
+    ]
+
+Patterns work with or without slashes ("notes/<int:pk>/" and "/notes/<int:pk>"
+are the same screen). Converters: ``<str:x>`` (default), ``<int:x>``,
+``<slug:x>``, ``<path:x>``.
 """
 
 from __future__ import annotations
@@ -76,26 +87,74 @@ class Route:
         def sub(m: re.Match[str]) -> str:
             return str(params.pop(m.group("name")))
 
-        url = _PARAM.sub(sub, self.pattern)
+        url = _PARAM.sub(sub, self.pattern).rstrip("/") or "/"   # "notes/<int:pk>/" -> "/notes/3"
         if params:  # leftovers become the query string
             url += "?" + urlencode(params)
         return url
 
 
-def path(pattern: str, view: Callable[..., Any], name: str | None = None) -> Route:
-    """Declare one screen of the app."""
+def path(pattern: str, view: Any, name: str | None = None) -> Any:
+    """Declare one screen, or mount another urls module: ``path("shop/", include("shop.urls"))``."""
+    if isinstance(view, Included):
+        prefix = pattern.strip("/")
+        routes = []
+        for r in view.routes:
+            sub = r.pattern.strip("/")
+            joined = "/".join(p for p in (prefix, sub) if p)
+            full = f"{view.namespace}:{r.name}" if view.namespace and r.name and ":" not in r.name else r.name
+            routes.append(Route("/" + joined, r.view, full))
+        return routes
+    if isinstance(view, (list, tuple)):  # a plain list of routes
+        return path(pattern, Included(list(_flatten(view)), None), name)
     return Route(pattern, view, name)
 
 
-def include(module: Any) -> list[Route]:
-    """Another module's urlpatterns, Django style: ``*include("shop.urls")``."""
+re_path = path
+
+
+class Included(list):
+    """What include() returns: routes plus the module's ``app_name`` namespace."""
+
+    def __init__(self, routes: list[Route], namespace: str | None) -> None:
+        super().__init__(routes)
+        self.routes = routes
+        self.namespace = namespace
+
+
+def _flatten(items: Any) -> Any:
+    for item in items:
+        if isinstance(item, (list, tuple)):
+            yield from _flatten(item)
+        else:
+            yield item
+
+
+def include(module: Any, namespace: str | None = None) -> Included:
+    """Another module's urlpatterns, Django style: ``path("shop/", include("shop.urls"))``.
+
+    Also works spread into a list (``*include("shop.urls")``). ``"mobix.auth.urls"``
+    names the screens of a built-in app.
+    """
     import importlib
 
-    mod = importlib.import_module(module) if isinstance(module, str) else module
+    if isinstance(module, str):
+        try:
+            mod: Any = importlib.import_module(module)
+        except ModuleNotFoundError as exc:
+            parent, _, attr = module.rpartition(".")
+            if not parent or exc.name != module:
+                raise
+            mod = getattr(importlib.import_module(parent), attr, None)
+            if mod is None:
+                raise
+    else:
+        mod = module
+    if isinstance(mod, (list, tuple)):
+        return Included(list(_flatten(mod)), namespace)
     patterns = getattr(mod, "urlpatterns", None)
     if patterns is None:
         raise AttributeError(f"{getattr(mod, '__name__', module)} has no urlpatterns")
-    return list(patterns)
+    return Included(list(_flatten(patterns)), namespace or getattr(mod, "app_name", None))
 
 
 @dataclass
@@ -107,8 +166,8 @@ class Match:
 
 
 class Router:
-    def __init__(self, patterns: list[Route]) -> None:
-        self.patterns = list(patterns)
+    def __init__(self, patterns: list[Any]) -> None:
+        self.patterns = list(_flatten(patterns))
         names = [r.name for r in self.patterns if r.name]
         dupes = {n for n in names if names.count(n) > 1}
         if dupes:

@@ -197,6 +197,7 @@ class MobixApp:
             detail = "".join(traceback.format_exception(exc)) if self.dev else gettext("Something went wrong.")
         return ft.View(
             route=url,
+            data="mobix-error",
             bgcolor=ft.Colors.RED_900 if self.dev else None,
             scroll=ft.ScrollMode.AUTO,
             padding=20,
@@ -347,18 +348,31 @@ def prune_admin() -> None:
 
 
 def load_installed_apps() -> None:
-    """Import every app in INSTALLED_APPS and call its ready() hook."""
-    for name in settings.INSTALLED_APPS:
-        module = importlib.import_module(name)
-        if hasattr(module, "__path__") and not name.startswith("mobix."):  # a project app package
+    """Import every app in INSTALLED_APPS, like Django: the app, its models, its
+    AppConfig.ready(), and (when the admin is installed) its admin.py."""
+    from . import apps
+
+    apps.registry.clear()
+    configs = []
+    for entry in settings.INSTALLED_APPS:
+        cfg = apps.config_for(entry)
+        apps.registry[cfg.label] = cfg
+        configs.append(cfg)
+        if not cfg.name.startswith("mobix.") and hasattr(cfg.module, "__path__"):
             try:
-                importlib.import_module(f"{name}.models")
+                importlib.import_module(f"{cfg.name}.models")
             except ModuleNotFoundError as exc:
-                if exc.name != f"{name}.models":
+                if exc.name != f"{cfg.name}.models":
                     raise
-        hook = getattr(module, "ready", None)
+    for cfg in configs:
+        hook = getattr(cfg.module, "ready", None)   # built-in apps (mobix.auth, mobix.admin)
         if callable(hook):
             hook()
+        cfg.ready()
+    if any(c.name == "mobix.admin" for c in configs):
+        from . import admin
+
+        admin.autodiscover()
 
 
 def run(dev: bool | None = None) -> None:

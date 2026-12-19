@@ -1,4 +1,22 @@
-"""`mobix new`: create a ready-to-run project."""
+"""`mobix new` and `mobix startapp`: projects and apps laid out like Django's.
+
+    mysite/
+    ├── manage.py            python manage.py runserver (or: mobix runserver)
+    ├── mysite/
+    │   ├── __init__.py
+    │   ├── settings.py
+    │   └── urls.py
+    ├── notes/               an app: mobix startapp notes
+    │   ├── __init__.py
+    │   ├── admin.py
+    │   ├── apps.py
+    │   ├── models.py
+    │   ├── tests.py
+    │   ├── urls.py
+    │   └── views.py
+    ├── locale/              uz.json, ru.json
+    └── assets/              icon.png
+"""
 
 from __future__ import annotations
 
@@ -11,6 +29,9 @@ from pathlib import Path
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 TEMPLATE_DIR = TEMPLATES_DIR  # backwards compatibility
+
+# The app each template brings, by template name.
+TEMPLATE_APPS = {"blank": "home", "notes": "notes", "todo": "tasks", "crud": "contacts", "shop": "shop", "chat": "chat"}
 
 TEMPLATES = {
     "blank": "An empty app: home and settings tabs, accounts and admin turned on.",
@@ -38,8 +59,8 @@ def _copy_tree(src_root: Path, target: Path, values: dict[str, str]) -> None:
     for src in sorted(src_root.rglob("*")):
         if "__pycache__" in src.parts or src.suffix == ".pyc":
             continue
-        rel = src.relative_to(src_root)
-        if rel.name == "settings_extra.py":
+        rel = Path(*(_render(part, values) for part in src.relative_to(src_root).parts))
+        if rel.name in ("settings_extra.py", "template_tests.py") or (rel.parts and rel.parts[0] == "app"):
             continue
         dest = target / ("." + rel.name if rel.name == "gitignore" else rel)
         if src.is_dir():
@@ -60,6 +81,9 @@ def _copy_tree(src_root: Path, target: Path, values: dict[str, str]) -> None:
 
 def create_project(name: str, directory: str | None = None, app_id: str | None = None,
                    org: str | None = None, template: str = DEFAULT_TEMPLATE) -> Path:
+    """`mobix new <name>`: like `django-admin startproject`, plus one app from the template."""
+    from . import __version__
+
     if template not in TEMPLATES:
         raise ValueError(f"Unknown template '{template}'. Choose one of: {', '.join(TEMPLATES)}")
     if not _NAME_RE.match(name):
@@ -68,39 +92,91 @@ def create_project(name: str, directory: str | None = None, app_id: str | None =
     if target.exists() and any(target.iterdir()):
         raise FileExistsError(f"{target} already exists and is not empty")
     slug = slugify(name)
+    if slug in RESERVED_APP_NAMES or keyword_or_module(slug):
+        raise ValueError(f"'{name}' can't be a project name: it clashes with a Python module or a Mobix name")
     app_id = app_id or f"com.example.{slug.replace('_', '')}"
     if not re.match(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$", app_id):
         raise ValueError(f"'{app_id}' is not a valid Android package name (e.g. com.mycompany.notes)")
+    main_app = TEMPLATE_APPS[template]
+    if main_app == slug:  # Django doesn't allow an app named like the project either
+        main_app = f"{main_app}_app"
     values = {
         "project_name": slug,
         "app_name": name.replace("_", " ").replace("-", " ").title(),
         "app_id": app_id,
         "org_name": org or app_id.split(".")[1].title(),
         "template": template,
+        "main_app": main_app,
+        "mobix_version": __version__,
     }
     target.mkdir(parents=True, exist_ok=True)
     _copy_tree(TEMPLATES_DIR / "_base", target, values)
-    _copy_tree(TEMPLATES_DIR / template, target, values)
+    _copy_tree(TEMPLATES_DIR / template, target, values)   # locale and other shared files
+    app_values = {"app": main_app, "App": "".join(p.title() for p in main_app.split("_")),
+                  "Title": main_app.replace("_", " ").title(), **values}
+    app_dir = target / main_app
+    app_dir.mkdir()
+    for f in ("__init__.py", "apps.py"):
+        (app_dir / f).write_text(_render((TEMPLATES_DIR / "_app" / f).read_text(encoding="utf-8"), app_values),
+                                 encoding="utf-8")
+    (app_dir / "tests.py").write_text(
+        _render((TEMPLATES_DIR / "_app" / "template_tests.py").read_text(encoding="utf-8"), app_values),
+        encoding="utf-8")
+    for src in sorted((TEMPLATES_DIR / template / "app").glob("*.py")):
+        (app_dir / src.name).write_text(_render(src.read_text(encoding="utf-8"), app_values), encoding="utf-8")
     extra = TEMPLATES_DIR / template / "settings_extra.py"
     if extra.exists():
-        with open(target / "settings.py", "a", encoding="utf-8") as fh:
-            fh.write(_render(extra.read_text(encoding="utf-8"), values))
+        with open(target / slug / "settings.py", "a", encoding="utf-8") as fh:
+            fh.write("\n" + _render(extra.read_text(encoding="utf-8"), values))
     (target / "assets").mkdir(exist_ok=True)
     icon = target / "assets" / "icon.png"
     if not icon.exists():
         icon.write_bytes(make_icon_png())
+    try:
+        (target / "manage.py").chmod(0o755)
+    except OSError:
+        pass
     return target
 
 
+def keyword_or_module(name: str) -> bool:
+    import importlib.util
+    import keyword
+
+    if keyword.iskeyword(name):
+        return True
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
 _APP_RE = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
-RESERVED_APP_NAMES = {"mobix", "models", "views", "urls", "settings", "main", "assets", "locale", "test", "build", "dist"}
+RESERVED_APP_NAMES = {"mobix", "models", "views", "urls", "settings", "main", "assets", "locale", "test", "tests",
+                      "build", "dist", "manage", "admin", "apps"}
+
+
+def settings_file(project: Path) -> Path:
+    """The project's settings.py (Django layout: <project>/<package>/settings.py)."""
+    module = settings_module(project)
+    return project.joinpath(*module.split(".")).with_suffix(".py")
+
+
+def settings_module(project: Path) -> str:
+    """MOBIX_SETTINGS_MODULE from manage.py, like Django reads DJANGO_SETTINGS_MODULE."""
+    env = os.environ.get("MOBIX_SETTINGS_MODULE")
+    manage = project / "manage.py"
+    if manage.exists():
+        m = re.search(r"MOBIX_SETTINGS_MODULE[\"']\s*,\s*[\"']([\w.]+)[\"']", manage.read_text(encoding="utf-8"))
+        if m:
+            return env if env and project.joinpath(*env.split(".")).with_suffix(".py").exists() else m.group(1)
+    return env or "settings"
 
 
 def create_app(project: Path, name: str) -> list[str]:
-    """`mobix startapp <name>`: a package with models, views and urls, wired into the project.
+    """`mobix startapp <name>`: like Django's, with urls.py too, wired into the project.
 
-    Returns the list of changes made to settings.py and urls.py (empty items are
-    left for the user to do by hand, with instructions printed by the CLI).
+    Returns the changes made to settings.py and the project's urls.py.
     """
     import importlib.util
     import keyword
@@ -108,6 +184,9 @@ def create_app(project: Path, name: str) -> list[str]:
     if not _APP_RE.match(name) or keyword.iskeyword(name) or name in RESERVED_APP_NAMES:
         raise ValueError("App name must be lowercase letters, digits or '_', start with a letter, "
                          "and not be a Python keyword or a reserved name")
+    settings_py = settings_file(project)
+    if name == settings_py.parent.name and settings_py.parent != project:
+        raise ValueError(f"'{name}' is the project's own package; pick another app name")
     if importlib.util.find_spec(name) is not None and not (project / name).exists():
         raise ValueError(f"'{name}' clashes with an installed Python module; pick another name")
     target = project / name
@@ -118,30 +197,37 @@ def create_app(project: Path, name: str) -> list[str]:
     target.mkdir()
     _copy_tree(TEMPLATES_DIR / "_app", target, values)
     done = []
-    settings_py = project / "settings.py"
     text = settings_py.read_text(encoding="utf-8")
     m = re.search(r"^INSTALLED_APPS\s*=\s*\[(.*?)\]", text, re.S | re.M)
     if m and f'"{name}"' not in m.group(1):
-        inner = m.group(1).rstrip()
-        new_inner = (inner + ", " if inner.strip() else "") + f'"{name}"'
+        inner = m.group(1)
+        if "\n" in inner:  # one app per line, Django style
+            body = inner.rstrip()
+            new_inner = body + ("," if body.strip() and not body.endswith(",") else "") + f'\n    "{name}",\n'
+        else:
+            new_inner = (inner.rstrip() + ", " if inner.strip() else "") + f'"{name}"'
         text = text[:m.start(1)] + new_inner + text[m.end(1):]
         settings_py.write_text(text, encoding="utf-8")
-        done.append(f'Added "{name}" to INSTALLED_APPS in settings.py')
+        done.append(f'Added "{name}" to INSTALLED_APPS in {settings_py.relative_to(project)}')
     elif not m:
         settings_py.write_text(text + f'\nINSTALLED_APPS = ["{name}"]\n', encoding="utf-8")
-        done.append(f'Added INSTALLED_APPS = ["{name}"] to settings.py')
-    urls_py = project / "urls.py"
+        done.append(f'Added INSTALLED_APPS = ["{name}"] to {settings_py.relative_to(project)}')
+    urls_py = settings_py.parent / "urls.py"
     if urls_py.exists():
         text = urls_py.read_text(encoding="utf-8")
         m = re.search(r"^urlpatterns\s*=\s*\[(.*?)^\]", text, re.S | re.M)
-        if m and f'include("{name}.urls")' not in text:
-            insert = f'    *include("{name}.urls"),\n'
+        if m and f'include("{name}.urls")' not in m.group(1):
+            insert = f'    path("{name}/", include("{name}.urls")),\n'
             text = text[:m.end(1)] + insert + text[m.end(1):]
-            if not re.search(r"^from mobix import .*\binclude\b", text, re.M):
-                text = re.sub(r"^from mobix import (.*)$", lambda mm: f"from mobix import {mm.group(1)}, include",
-                              text, count=1, flags=re.M)
+            if not re.search(r"^from mobix(\.urls)? import .*\binclude\b", text, re.M):
+                if re.search(r"^from mobix\.urls import ", text, re.M):
+                    text = re.sub(r"^from mobix\.urls import (.*)$", lambda mm: f"from mobix.urls import include, {mm.group(1)}",
+                                  text, count=1, flags=re.M)
+                else:
+                    text = re.sub(r"^from mobix import (.*)$", lambda mm: f"from mobix import {mm.group(1)}, include",
+                                  text, count=1, flags=re.M)
             urls_py.write_text(text, encoding="utf-8")
-            done.append(f'Added *include("{name}.urls") to urls.py')
+            done.append(f'Added path("{name}/", include("{name}.urls")) to {urls_py.relative_to(project)}')
     return done
 
 
@@ -168,10 +254,13 @@ def make_icon_png(size: int = 512) -> bytes:
 
 
 def find_project(start: str | None = None) -> Path:
-    """The folder with main.py and settings.py, at or above `start`."""
+    """The project folder (with manage.py; older projects: main.py + settings.py), at or above `start`."""
     here = Path(start or os.getcwd()).resolve()
     for folder in (here, *here.parents):
+        if (folder / "manage.py").exists() and "MOBIX_SETTINGS_MODULE" in (folder / "manage.py").read_text(
+                encoding="utf-8", errors="ignore"):
+            return folder
         if (folder / "main.py").exists() and (folder / "settings.py").exists():
             return folder
-    raise FileNotFoundError("Not inside a Mobix project (no main.py + settings.py found). "
+    raise FileNotFoundError("Not inside a Mobix project (no manage.py found). "
                             "Run 'mobix new <name>' first, or cd into your project.")

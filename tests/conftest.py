@@ -39,25 +39,39 @@ def memory_db():
     db.connection.close()
 
 
-@pytest.fixture
-def project(tmp_path, monkeypatch):
-    """A fresh `mobix new` project, importable, with an in-memory database."""
-    from mobix.scaffold import create_project
+def purge_modules(root):
+    """Forget every imported module that lives in a project folder (tests make many projects)."""
+    root = str(root)
+    for name, mod in list(sys.modules.items()):
+        f = getattr(mod, "__file__", None) or ""
+        if f.startswith(root) or name in ("settings", "urls", "views", "models"):
+            del sys.modules[name]
 
-    path = create_project("notes", directory=str(tmp_path / "notes"), template="notes")
+
+def open_project(path, monkeypatch):
+    from mobix import admin
+    from mobix.scaffold import settings_module
+
     monkeypatch.chdir(path)
     monkeypatch.syspath_prepend(str(path))
     monkeypatch.setenv("MOBIX_PROJECT_DIR", str(path))
-    for name in ("settings", "urls", "views", "models"):
-        sys.modules.pop(name, None)
+    monkeypatch.setenv("MOBIX_SETTINGS_MODULE", settings_module(path))
+    purge_modules(path.parent)
     settings.reload()
     db.registry.clear()
-    from mobix import admin
     admin.site.clear()
     db.connection.use(":memory:")
-    yield path
-    for name in ("settings", "urls", "views", "models"):
-        sys.modules.pop(name, None)
+    return path
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """A fresh `mobix new mysite --template notes` project, importable, with an in-memory database."""
+    from mobix.scaffold import create_project
+
+    path = create_project("mysite", directory=str(tmp_path / "mysite"), template="notes")
+    yield open_project(path, monkeypatch)
+    purge_modules(tmp_path)
     db.registry.clear()
     db.connection.close()
     settings.reload()

@@ -6,7 +6,7 @@ Example:
         name = db.CharField(max_length=100)
         done = db.BooleanField(default=False)
 
-    admin.register(Item, list_display=["name", "done"])
+Register it in admin.py to manage it in the admin website.
 """
 
-from mobix import admin, db  # noqa: F401
+from mobix import db  # noqa: F401

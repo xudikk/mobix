@@ -13,13 +13,17 @@ BANNER = "\033[1;35mMobix\033[0m {version} · Python apps on Flutter · by " + _
 
 
 def _enter_project(path: str | None = None) -> Path:
-    from .scaffold import find_project
+    from .scaffold import find_project, settings_module
 
     project = find_project(path)
     os.chdir(project)
     if str(project) not in sys.path:
         sys.path.insert(0, str(project))
     os.environ["MOBIX_PROJECT_DIR"] = str(project)
+    os.environ["MOBIX_SETTINGS_MODULE"] = settings_module(project)
+    from .conf import settings
+
+    settings.reload()
     return project
 
 
@@ -28,11 +32,17 @@ def cmd_new(args: argparse.Namespace) -> int:
 
     target = create_project(args.name, directory=args.directory, app_id=args.app_id, template=args.template)
     rel = os.path.relpath(target)
-    print(f"  ✔ Created {args.name} in {rel} (template: {args.template})\n")
+    from .scaffold import settings_module
+
+    pkg = settings_module(target).split(".")[0]
+    apps = sorted(p.name for p in target.iterdir() if (p / "apps.py").exists())
+    print(f"  ✔ Created {args.name} in {rel} (template: {args.template})")
+    print(f"    {pkg}/settings.py, {pkg}/urls.py, manage.py and the app{'s' if len(apps) > 1 else ''} {', '.join(apps)}\n")
     print(f"    cd {rel}")
-    print("    mobix runserver      # live preview window")
-    print("    mobix build apk      # APKs in dist/")
-    print("    mobix build aab      # bundle for Google Play\n")
+    print("    python manage.py runserver         # phone preview + admin (or: mobix runserver)")
+    print("    python manage.py createsuperuser   # an account for the admin")
+    print("    python manage.py startapp blog     # another app")
+    print("    mobix build apk                    # APKs in dist/\n")
     others = ", ".join(t for t in TEMPLATES if t != args.template)
     print(f"  Other templates: {others}  (mobix new <name> --template <name>)")
     return 0
@@ -52,14 +62,14 @@ def cmd_startapp(args: argparse.Namespace) -> int:
     from .scaffold import create_app
 
     changes = create_app(project, args.name)
-    print(f"  ✔ Created app '{args.name}' in {args.name}/ (models.py, views.py, urls.py)")
+    print(f"  ✔ Created app '{args.name}' in {args.name}/ (admin.py, apps.py, models.py, tests.py, urls.py, views.py)")
     for c in changes:
         print(f"  ✔ {c}")
     if not any("INSTALLED_APPS" in c for c in changes):
         print(f'  • Add "{args.name}" to INSTALLED_APPS in settings.py')
     if not any("urls.py" in c for c in changes):
-        print(f'  • Add *include("{args.name}.urls") to urlpatterns in urls.py')
-    print(f"  Open it at /{args.name} (route name '{args.name}-index').")
+        print(f'  • Add path("{args.name}/", include("{args.name}.urls")) to urlpatterns in urls.py')
+    print(f"  Open it at /{args.name} (route name '{args.name}:index').")
     return 0
 
 
@@ -209,7 +219,7 @@ def cmd_createsuperuser(args: argparse.Namespace) -> int:
         if ask_secret("  Password (again): ") != password:
             print("  Error: your passwords didn't match.")
             continue
-        problems = validate_password(password, username, int(settings.PASSWORD_MIN_LENGTH))
+        problems = validate_password(password, username)
         if problems:
             print("  Warning: " + " ".join(problems))
             if not ask_yes_no("  Bypass password validation and create user anyway? [y/N]: "):
@@ -233,6 +243,50 @@ def cmd_admin(args: argparse.Namespace) -> int:
 
     print(BANNER.format(version=__version__))
     webadmin.serve(port=args.port or int(settings.ADMIN_PORT))
+    return 0
+
+
+def cmd_test(args: argparse.Namespace) -> int:
+    """Run each app's tests.py (unittest), with a fresh in-memory database per test."""
+    import unittest
+
+    _enter_project(args.project)
+    os.environ["MOBIX_TEST"] = "1"
+    from . import db
+    from .conf import settings
+
+    db.connection.use(":memory:")
+    _load_models()
+    labels = args.labels or [a for a in settings.INSTALLED_APPS if not a.startswith("mobix")]
+    loader = unittest.TestLoader()
+    suite = unittest.TestSuite()
+    for label in labels:
+        module = label.split(".apps.")[0]
+        name = module if module.endswith("tests") or "." in module else f"{module}.tests"
+        try:
+            suite.addTests(loader.loadTestsFromName(name))
+        except ModuleNotFoundError as exc:
+            if exc.name != name:
+                raise
+    print(f"Found {suite.countTestCases()} test(s).")
+    result = unittest.TextTestRunner(verbosity=args.verbosity).run(suite)
+    return 0 if result.wasSuccessful() else 1
+
+
+def cmd_shell(args: argparse.Namespace) -> int:
+    """A Python shell with the project loaded (models, settings), like Django's."""
+    import code
+
+    _enter_project(args.project)
+    _load_models()
+    from . import db
+    from .conf import settings
+
+    names = {"settings": settings, "db": db}
+    for model in db.registry.values():
+        names[model.__name__] = model
+    banner = f"Mobix shell · models: {', '.join(sorted(m.__name__ for m in db.registry.values()))}"
+    code.interact(banner=banner, local=names)
     return 0
 
 
@@ -261,8 +315,10 @@ def cmd_check(args: argparse.Namespace) -> int:
     import re
 
     pattern = re.compile(r"""(?i)(api_?key|secret|token|password)\w*\s*=\s*["'][^"']{6,}["']""")
-    secretish = [f.name for f in project.glob("*.py")
-                 if pattern.search(f.read_text(encoding="utf-8", errors="ignore"))]
+    skip = {"build", "dist", ".venv", "venv", "__pycache__", ".git"}
+    secretish = [str(f.relative_to(project)) for f in project.rglob("*.py")
+                 if not skip & set(f.relative_to(project).parts)
+                 and pattern.search(f.read_text(encoding="utf-8", errors="ignore"))]
     if secretish:
         notes.append(f"Possible secrets in code ({', '.join(sorted(set(secretish)))}): anything in an APK can be read.")
     for line in issues:
@@ -356,6 +412,16 @@ def make_parser() -> argparse.ArgumentParser:
     s.add_argument("--project")
     s.set_defaults(func=cmd_admin)
 
+    s = sub.add_parser("test", help="run the apps' tests (tests.py)")
+    s.add_argument("labels", nargs="*", help="apps or test modules (default: every app)")
+    s.add_argument("-v", "--verbosity", type=int, default=1)
+    s.add_argument("--project")
+    s.set_defaults(func=cmd_test)
+
+    s = sub.add_parser("shell", help="Python shell with your models loaded")
+    s.add_argument("--project")
+    s.set_defaults(func=cmd_shell)
+
     s = sub.add_parser("check", help="security and release checklist")
     s.add_argument("--project")
     s.set_defaults(func=cmd_check)
@@ -363,6 +429,12 @@ def make_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("doctor", help="check what building an APK needs")
     s.set_defaults(func=cmd_doctor)
     return p
+
+
+def execute_from_command_line(argv: list[str] | None = None) -> None:
+    """What manage.py calls, like Django's: ``python manage.py runserver``."""
+    argv = list(sys.argv if argv is None else argv)
+    sys.exit(main(argv[1:]))
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -7,7 +7,7 @@ Contact in models.py adds it to the form too.
 from mobix import Screen, forms, ui
 from mobix.i18n import _
 
-from models import Contact
+from .models import Contact
 
 
 class ContactForm(forms.ModelForm):

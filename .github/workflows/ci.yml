@@ -100,7 +100,7 @@ jobs:
       - name: Second APK build (reuses the first build's folder)
         working-directory: demo
         run: |
-          echo "# a change to the app, as when you build again after editing" >> views.py
+          echo "# a change to the app, as when you build again after editing" >> home/views.py
           start=$(date +%s)
           mobix build apk --debug-sign
           second=$(( $(date +%s) - start ))

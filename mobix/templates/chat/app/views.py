@@ -9,7 +9,7 @@ import time
 from mobix import Screen, http, settings, ui
 from mobix.i18n import _
 
-from models import Message
+from .models import Message
 
 
 def get_reply(text):

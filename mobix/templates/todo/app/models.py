@@ -1,6 +1,6 @@
 """Your data. Tables are created and updated automatically on start."""
 
-from mobix import admin, db
+from mobix import db
 
 PRIORITIES = [(1, "Low"), (2, "Normal"), (3, "High")]
 
@@ -13,6 +13,3 @@ class Task(db.Model):
 
     class Meta:
         ordering = ["done", "-priority", "-created"]
-
-
-admin.register(Task, list_display=["title", "priority", "done"], search_fields=["title"])

@@ -14,7 +14,7 @@ def test_new_validates(tmp_path, capsys):
     assert main(["new", "1bad", str(tmp_path / "x")]) == 1
     assert main(["new", "shop", str(tmp_path / "shop"), "--id", "Bad.ID"]) == 1
     assert main(["new", "shop", str(tmp_path / "shop"), "--id", "uz.xudikk.shop"]) == 0
-    text = (tmp_path / "shop" / "settings.py").read_text()
+    text = (tmp_path / "shop" / "shop" / "settings.py").read_text()
     assert 'APP_ID = "uz.xudikk.shop"' in text and 'APP_NAME = "Shop"' in text
     assert (tmp_path / "shop" / ".gitignore").exists()
     assert (tmp_path / "shop" / "assets" / "icon.png").read_bytes()[:4] == b"\x89PNG"
@@ -35,7 +35,7 @@ def test_stage_bundles_runtime(project):
     assert not (stage / "mobix" / "webadmin.py").exists()  # the admin website is not part of the app
     assert not (stage / "build").exists()
     toml = (stage / "pyproject.toml").read_text()
-    assert '"flet==1.1.4"' in toml and 'product = "Notes"' in toml
+    assert '"flet==1.1.4"' in toml and 'product = "Mysite"' in toml
     if sys.version_info >= (3, 11):
         import tomllib
 
