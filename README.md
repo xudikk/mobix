@@ -6,7 +6,7 @@ Developed by **Xudoyberdi Egamberdiyev**.
 Routing, models, a live phone preview and a one-command APK, out of the box. Flutter draws every pixel.
 
 ```bash
-pip install mobix      # until the first PyPI release: pip install git+https://github.com/xudikk/mobix
+pip install mobix
 mobix new notes
 cd notes
 mobix runserver        # phone-sized preview window, updates on every save
