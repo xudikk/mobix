@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mobix"
-version = "0.5.1"
+version = "0.5.2"
 description = "Build Android apps in Python, the Django way: routing, models, live preview window and one-command APK, rendered by Flutter."
 readme = "README.md"
 license = "MIT"
