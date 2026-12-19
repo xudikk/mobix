@@ -30,6 +30,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
+      - name: Free disk space (Flutter + Gradle + Android need room)
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL"
+          df -h /
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -53,16 +57,13 @@ jobs:
       - name: Build APK (one per CPU type)
         working-directory: demo
         run: mobix build apk --debug-sign
-      - name: Build AAB (Google Play)
-        working-directory: demo
-        run: mobix build aab
-      - name: Sizes
+      - name: APK sizes
         working-directory: demo
         run: |
           echo "### Mobix sample app sizes" >> "$GITHUB_STEP_SUMMARY"
           echo "| File | Size |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
-          for f in dist/*; do
+          for f in dist/*.apk; do
             echo "| $(basename "$f") | $(du -h "$f" | cut -f1) ($(stat -c %s "$f") bytes) |" >> "$GITHUB_STEP_SUMMARY"
             echo "$(basename "$f") $(stat -c %s "$f")"
           done
@@ -70,10 +71,25 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "#### Biggest parts of $(basename "$apk") (compressed bytes)" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); [print(f'{i.compress_size:>10}  {i.filename}') for i in sorted(z.infolist(), key=lambda i: -i.compress_size)[:20]]" "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+          python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); [print(f'{i.compress_size:>10}  {i.filename}') for i in sorted(z.infolist(), key=lambda i: -i.compress_size)[:25]]" "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+          df -h /
+      - name: Free build space before the AAB
+        working-directory: demo
+        run: rm -rf build && df -h /
+      - name: Build AAB (Google Play)
+        working-directory: demo
+        run: mobix build aab
+      - name: AAB size
+        working-directory: demo
+        run: |
+          for f in dist/*.aab; do
+            echo "| $(basename "$f") | $(du -h "$f" | cut -f1) ($(stat -c %s "$f") bytes) |" >> "$GITHUB_STEP_SUMMARY"
+            echo "$(basename "$f") $(stat -c %s "$f")"
+          done
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: mobix-notes-sample
           path: demo/dist/*
-          if-no-files-found: error
+          if-no-files-found: warn
