@@ -19,7 +19,7 @@ mobix build aab                      # Google Play bundle: dist/mysite-0.1.0.aab
 
 `mobix <command>` and `python manage.py <command>` are the same thing.
 
-**Documentation:** [First app in 15 minutes](docs/first-app.md) · [Themes](docs/design/themes.md) · [Components](docs/design/components.md) · [Motion](docs/design/motion.md) · [Templates](docs/templates.md) · [Guide](docs/guide/project.md). The same pages build into a documentation site (`mkdocs serve`, or the Docs workflow on GitHub Pages). Runnable examples: [`examples/books`](examples/books) (the tutorial) and [`examples/gallery`](examples/gallery) (every component).
+**Documentation: [xudikk.github.io/mobix](https://xudikk.github.io/mobix/)**: [First app in 15 minutes](https://xudikk.github.io/mobix/first-app/) · [Themes](docs/design/themes.md) · [Components](docs/design/components.md) · [Motion](docs/design/motion.md) · [Templates](docs/templates.md) · [Guide](docs/guide/project.md). Runnable examples: [`examples/books`](examples/books) (the tutorial) and [`examples/gallery`](examples/gallery) (every component).
 
 <p>
   <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-shop.png" width="200" alt="Shop template, clean theme">

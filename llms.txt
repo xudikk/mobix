@@ -199,5 +199,6 @@ Typical screen: `return Screen(appbar=False, tabs=TABS, body=ui.Stagger([ui.Head
 
 ## Links
 
+- Documentation: https://xudikk.github.io/mobix/ (tutorial: /first-app/, components: /design/components/)
 - Repository and README: https://github.com/xudikk/mobix
 - Widgets reference: https://flet.dev/docs/controls

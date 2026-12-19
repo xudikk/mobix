@@ -34,7 +34,7 @@ mobix = "mobix.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/xudikk/mobix"
-Documentation = "https://github.com/xudikk/mobix/tree/main/docs"
+Documentation = "https://xudikk.github.io/mobix/"
 Author = "https://neocoder.uz/about.html"
 
 [tool.setuptools.packages.find]
