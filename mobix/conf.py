@@ -36,6 +36,9 @@ DEFAULTS: dict[str, Any] = {
     "SESSION_DAYS": 30,
     "AUTH_ALLOW_REGISTER": True,
     "PASSWORD_MIN_LENGTH": 8,
+    # Languages (mobix.i18n): translations in locale/<code>.json
+    "LANGUAGE": "en",
+    "LANGUAGES": ["en"],
     # Look and feel
     "THEME_COLOR": "indigo",
     "THEME_MODE": "system",  # "light", "dark" or "system"

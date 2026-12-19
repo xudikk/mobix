@@ -19,7 +19,7 @@ mobix build aab        # Google Play bundle: dist/notes-0.1.0.aab
 
 *Left: the app that `mobix new` generates, running in `mobix runserver`. Right: the same window a moment after `views.py` was edited and saved. No rebuild, no restart, same screen.*
 
-> **Status: alpha (0.2).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
+> **Status: alpha (0.3).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
 
 ---
 
@@ -35,6 +35,10 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 | Forms                    | `mobix.forms`: validation with errors under each field, `ModelForm`      |
 | An admin                 | `mobix.admin`: browse, search, add, edit, delete rows, staff only        |
 | Safe defaults            | scrypt password hashes, login throttling, parameterised SQL, `mobix check` |
+| Talking to a server      | `mobix.http`: HTTPS/JSON client; `request.background()` keeps the UI smooth |
+| Small saved settings     | `mobix.storage`: `storage.set("theme", "dark")`, kept across restarts     |
+| Bottom tabs              | `Screen(tabs=[Tab("Notes", "/", ui.Icons.LIST), …])`                     |
+| Several languages        | `mobix.i18n`: `_("Notes")` + `locale/uz.json`, switch at runtime          |
 | Fast feedback            | `mobix runserver`: a phone-sized window that reloads in ~10 ms on save   |
 | An app on your phone     | `mobix build apk`: one command, small per-CPU APKs, shrunk automatically |
 | A Google Play upload     | `mobix build aab`: the bundle Play asks for                              |
@@ -157,6 +161,34 @@ note.save(); note.delete(); note.refresh_from_db()
 ```
 Lookups: `exact`, `ne`, `gt`, `gte`, `lt`, `lte`, `contains`, `icontains`, `startswith`, `in`, `isnull`. New fields become new columns automatically; removing or renaming a column is not automatic yet.
 
+Fast paths for real data:
+
+```python
+with db.atomic():                                   # one transaction: all or nothing, much faster
+    for row in rows: Item.objects.create(**row)
+Item.objects.bulk_create([Item(title=t) for t in titles])        # many rows at once
+Item.objects.select_related("folder")              # loads every item.folder in one extra query
+Item.objects.values_list("title", flat=True)       # plain values, no objects
+price = db.FloatField(db_index=True)               # or class Meta: indexes = [("folder", "price")]
+```
+
+**More building blocks**
+
+```python
+from mobix import Tab, http, storage
+from mobix.i18n import _
+
+TABS = [Tab("Notes", "/", ui.Icons.CHECKLIST), Tab("About", "/about", ui.Icons.INFO_OUTLINE)]  # labels translated when drawn
+return Screen(title=_("Notes"), tabs=TABS, body=[...])   # bottom navigation, tabs don't stack
+
+api = http.Client("https://api.example.com", headers={"Authorization": f"Bearer {token}"})
+request.background(lambda: api.get("/todos").json(), then=show_todos)  # network off the UI thread
+
+storage.set("theme", "dark"); storage.get("theme", "system")
+```
+
+Translations live in `locale/<code>.json` (`{"Notes": "Eslatmalar"}`); `i18n.activate("uz")` switches and remembers the language. HTTPS certificates are verified (certifi is bundled into every APK); plain `http://` needs `allow_http=True`.
+
 ## Accounts, forms and admin
 
 New projects come with them turned on:
@@ -218,6 +250,37 @@ def feedback(request):
 * **Live reload is in-process.** A file watcher re-imports your project's modules and redraws the screens that are open, keeping the back stack, in a few milliseconds. An error shows as a red screen with the traceback; fix and save, and it comes back.
 * **Why not write a new renderer now?** Flutter already gives native-speed UI; the time goes into what Python mobile frameworks lack: Django-style structure and batteries. Rust is planned only for hot paths where it measurably helps (it also has to be cross-compiled for Android, so it has to earn its place).
 
+## Speed
+
+Measured with [`benchmarks/orm_bench.py`](benchmarks/orm_bench.py) (2,000 rows, SQLite, December 2026, a cloud computer; phones are slower, the ratios hold):
+
+| Operation | 0.2 | 0.3 | |
+|---|---|---|---|
+| Write 2,000 rows, one `save()` each | 181 ms | 53 ms | 3.4× faster |
+| …inside `db.atomic()` | – | 18.6 ms | 9.7× |
+| …with `bulk_create()` | – | 9.2 ms | 19.7× |
+| Read 2,000 rows | 10.6 ms | 6.9 ms | 1.5× |
+| 200 filtered + sorted queries | 85.8 ms | 70.2 ms (29.2 ms with `db_index`) | 1.2× (2.9×) |
+| `item.folder` on 2,000 rows | 36.7 ms | 5.0 ms with `select_related` | 7.3× |
+| 2,000 `exists()` checks | 108 ms | 10.2 ms | 10.6× |
+| `import mobix` | 440 ms | 45 ms | 9.8× |
+| App start to first screen (import, load, migrate, draw) | 442 ms | 173 ms | 2.6× |
+
+Where it came from: SQLite in WAL mode with `synchronous=NORMAL`, transactions, `executemany`, one-query relation loading, `SELECT 1 … LIMIT 1` for `exists()`, converting only the columns that need it, and loading Flutter widgets on first use instead of all ~400 at start. Rust was not needed for any of this: the time was in disk syncs and Python imports, not in computation. It will be used where measurements show computation is the bottleneck.
+
+## App size
+
+Measured on the generated Notes app (CI, December 2026):
+
+| File | Size |
+|---|---|
+| `notes-…-arm64-v8a.apk` (modern phones) | **56.5 MB** |
+| `notes-…-armeabi-v7a.apk` (old 32-bit phones) | 48.3 MB |
+| `notes-….aab` (Google Play; each phone downloads only its part) | 72.0 MB |
+| one universal APK for all CPUs (before Mobix's defaults) | 144.8 MB |
+
+What fills the arm64 APK (compressed): the Flutter UI code compiled for the phone ~15 MB, the Flutter engine ~12 MB, the Python interpreter and its native modules ~17 MB (OpenSSL, SQLite, zstd, codecs…), the Python standard library ~4 MB, your app plus Mobix and Flet ~2 MB. A Kotlin app is a few MB and a plain Flutter app about 10 MB: an embedded Python costs space. Trimming the interpreter's unused native modules and a leaner Flutter shell are on the roadmap.
+
 ## Signing
 
 ```bash
@@ -229,7 +292,7 @@ The key lives in your home folder, not in the project, so it never ends up in gi
 
 ## What works today
 
-Tested (`pytest`, 28 tests) and run for real:
+Tested (`pytest`, 35 tests) and run for real:
 
 - `mobix new`, the generated app, routing, navigation, the ORM and auto-migration
 - `mobix runserver` in a real Flutter desktop window: adding notes, navigation, and hot reload in ~10 ms
@@ -242,10 +305,11 @@ Not yet: iOS, push notifications.
 ## Roadmap
 
 1. **0.1 – Prototype**: `new`, `runserver`, `build apk`, `sign`, ORM, routing.
-2. **0.2 – Batteries** (this): `build aab`, smaller builds, forms, auth, admin, security checks. Next: i18n, settings screen.
-3. **0.3 – Data**: real migrations (rename/remove), relations helpers, an on-device admin screen, sync to a REST/Django backend.
-4. **0.4 – Speed**: Rust core for hot paths (query building, JSON, image work) via PyO3, measured before and after.
-5. **0.5 – Devices**: phone companion app that shows `runserver` live over Wi-Fi, push notifications, camera, location.
+2. **0.2 – Batteries**: `build aab`, smaller builds, forms, auth, admin, security checks.
+3. **0.3 – Speed and building blocks** (this): faster ORM and start-up, transactions, bulk writes, indexes, HTTP client, storage, tabs, i18n.
+4. **0.4 – Data**: real migrations (rename/remove columns), sync with a REST/Django backend, settings screen.
+5. **0.5 – Smaller and faster**: trim the embedded Python's unused native modules, a leaner Flutter shell, Rust only where profiling shows computation is the bottleneck.
+6. **0.6 – Devices**: phone companion app that shows `runserver` live over Wi-Fi, push notifications, camera, location.
 
 ## Compared with
 

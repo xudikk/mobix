@@ -81,6 +81,7 @@ Item.objects.create(**fields); .get_or_create(defaults=None, **lookups)
 obj.save(); obj.delete(); obj.refresh_from_db(); obj.to_dict()
 item.category  -> Category object; item.category_id -> int
 ```
+Fast paths: `with db.atomic(): ...` (transaction, nested = savepoint), `Item.objects.bulk_create([...])`, `.select_related("fk")` (avoid N+1), `.values_list("a", "b")` / `.values_list("a", flat=True)`, `db_index=True` on a field or `class Meta: indexes = [("a", "b")]`.
 Lookups: exact, ne, gt, gte, lt, lte, contains, icontains, startswith, in, isnull. No joins across relations in filters yet (filter by `category=obj` works). Removing/renaming columns is not automatic.
 
 ## Accounts (mobix.auth), forms (mobix.forms), admin (mobix.admin)
@@ -110,6 +111,29 @@ return Redirect("login", next=request.url)   # from a view: open another screen 
 ```
 Settings: LOGIN_ROUTE, LOGIN_REDIRECT, SESSION_DAYS, AUTH_ALLOW_REGISTER, PASSWORD_MIN_LENGTH.
 Passwords: scrypt hashes; never store raw passwords or put secrets in code (APK contents are readable).
+
+## Tabs, HTTP, storage, i18n, background work
+
+```python
+from mobix import Screen, Tab, http, storage, ui
+from mobix.i18n import _
+
+TABS = [Tab("Home", "/", ui.Icons.HOME), Tab("Profile", "/profile", ui.Icons.PERSON)]  # labels translated when drawn
+def home(request):
+    return Screen(title=_("Home"), tabs=TABS, body=[...])   # NavigationBar; tab taps replace the stack
+
+api = http.Client("https://api.example.com", headers={"Authorization": "Bearer ..."}, timeout=15)
+r = api.get("/items", params={"page": 1}); r.ok; r.status; r.json(); r.raise_for_status()
+api.post("/items", json={...}); api.put / api.patch / api.delete
+# errors: http.NetworkError (no connection/TLS/timeout), http.HTTPError (from raise_for_status)
+request.background(lambda: api.get("/items").json(), then=lambda items: ..., error=lambda exc: ...)
+
+storage.set("key", {"any": "json"}); storage.get("key", default); storage.delete("key")
+
+# i18n: settings LANGUAGE="en", LANGUAGES=[...]; translations in locale/<code>.json
+_("Hello {name}", name="Ali"); i18n.activate("uz"); i18n.get_language(); request.app.rerender_all()
+```
+Never block the UI thread with network calls; use request.background. Only https URLs unless allow_http=True.
 
 ## Commands
 

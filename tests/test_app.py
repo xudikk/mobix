@@ -92,7 +92,7 @@ def test_hot_reload_keeps_screen(project, fake_page):
     app.start()
     app.navigate("about")
     views_py = project / "views.py"
-    views_py.write_text(views_py.read_text().replace('title="About"', 'title="About us"'))
+    views_py.write_text(views_py.read_text().replace('title=_("About")', 'title="About us"'))
     app.reload_code()
     assert [v.route for v in fake_page.views] == ["/", "/about"]
     assert fake_page.views[-1].appbar.title.value == "About us"

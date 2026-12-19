@@ -29,7 +29,7 @@ from .conf import data_dir, settings
 __all__ = [
     "Model", "Field", "AutoField", "CharField", "TextField", "IntegerField",
     "FloatField", "BooleanField", "DateTimeField", "JSONField", "ForeignKey",
-    "QuerySet", "connection", "migrate", "registry", "DoesNotExist",
+    "QuerySet", "connection", "migrate", "registry", "atomic", "DoesNotExist",
     "MultipleObjectsReturned",
 ]
 
@@ -66,14 +66,24 @@ class Connection:
         """Point the ORM at another database file (or ``":memory:"``)."""
         self.close()
         self._path = path
+        try:
+            from . import storage
+            storage._reset_cache()
+        except ImportError:
+            pass
 
     def get(self) -> sqlite3.Connection:
         if self._conn is None:
             self._conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
             self._conn.row_factory = sqlite3.Row
-            self._conn.execute("PRAGMA foreign_keys = ON")
-            self._conn.execute("PRAGMA journal_mode = WAL")
+            for pragma in ("foreign_keys = ON", "journal_mode = WAL", "synchronous = NORMAL",
+                           "temp_store = MEMORY", "cache_size = -8000"):
+                self._conn.execute(f"PRAGMA {pragma}")
         return self._conn
+
+    def executemany(self, sql: str, rows: list) -> sqlite3.Cursor:
+        with self.lock:
+            return self.get().executemany(sql, rows)
 
     def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
         with self.lock:
@@ -90,6 +100,42 @@ class Connection:
 connection = Connection()
 
 
+class atomic:
+    """Run a block in one transaction: all of it is saved, or none of it.
+
+        with db.atomic():
+            for row in rows:
+                Item.objects.create(**row)
+
+    Also much faster for many writes (one disk sync instead of one per row).
+    Nested blocks use savepoints.
+    """
+
+    _depth = 0
+
+    def __enter__(self) -> "atomic":
+        connection.lock.acquire()
+        conn = connection.get()
+        self.name = f"mobix_sp{atomic._depth}"
+        conn.execute("BEGIN" if atomic._depth == 0 else f"SAVEPOINT {self.name}")
+        atomic._depth += 1
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        atomic._depth -= 1
+        conn = connection.get()
+        try:
+            if atomic._depth == 0:
+                conn.execute("ROLLBACK" if exc_type else "COMMIT")
+            elif exc_type:
+                conn.execute(f"ROLLBACK TO {self.name}")
+                conn.execute(f"RELEASE {self.name}")
+            else:
+                conn.execute(f"RELEASE {self.name}")
+        finally:
+            connection.lock.release()
+
+
 # --------------------------------------------------------------------------
 # Fields
 # --------------------------------------------------------------------------
@@ -101,7 +147,8 @@ class Field:
     sql_type = "TEXT"
 
     def __init__(self, *, default: Any = _NOT_SET, null: bool = False, unique: bool = False,
-                 primary_key: bool = False, verbose_name: str | None = None) -> None:
+                 primary_key: bool = False, verbose_name: str | None = None, db_index: bool = False) -> None:
+        self.db_index = db_index
         self.default = default
         self.null = null
         self.unique = unique
@@ -144,6 +191,8 @@ class AutoField(Field):
 
     def __init__(self) -> None:
         super().__init__(primary_key=True, null=True)
+
+    converts = False
 
     def ddl(self) -> str:
         return f'"{self.column}" INTEGER PRIMARY KEY AUTOINCREMENT'
@@ -274,6 +323,7 @@ class QuerySet:
         self._order: list[str] = []
         self._limit: int | None = None
         self._offset: int = 0
+        self._related: list[str] = []
 
     # -- chaining --------------------------------------------------------
     def _clone(self) -> QuerySet:
@@ -281,6 +331,16 @@ class QuerySet:
         qs._where = list(self._where)
         qs._order = list(self._order)
         qs._limit, qs._offset = self._limit, self._offset
+        qs._related = list(self._related)
+        return qs
+
+    def select_related(self, *names: str) -> QuerySet:
+        """Load these ForeignKeys for all rows in one extra query (avoids N+1 queries)."""
+        qs = self._clone()
+        for n in names:
+            if not isinstance(self.model._meta.get_field(n), ForeignKey):
+                raise ValueError(f"'{n}' is not a ForeignKey of {self.model.__name__}")
+            qs._related.append(n)
         return qs
 
     def _conditions(self, kwargs: dict[str, Any]) -> list[tuple[str, list[Any]]]:
@@ -358,7 +418,15 @@ class QuerySet:
     def __iter__(self) -> Iterator[Model]:
         sql, params = self._select_sql()
         rows = connection.execute(sql, params).fetchall()
-        return iter([self.model._from_row(r) for r in rows])
+        from_row = self.model._from_row
+        objs = [from_row(r) for r in rows]
+        for name in self._related:
+            f = self.model._meta.fields[name]
+            ids = {o.__dict__[f.column] for o in objs if o.__dict__.get(f.column) is not None}
+            related = {r.pk: r for r in f.to.objects.filter(pk__in=list(ids))} if ids else {}
+            for o in objs:
+                o.__dict__[f"_{name}_cache"] = related.get(o.__dict__.get(f.column))
+        return iter(objs)
 
     def __len__(self) -> int:
         return len(list(iter(self)))
@@ -389,7 +457,9 @@ class QuerySet:
         return connection.execute(f'SELECT COUNT(*) FROM "{self.model._meta.table}"{where}', params).fetchone()[0]
 
     def exists(self) -> bool:
-        return self.count() > 0
+        where, params = self._where_sql()
+        sql = f'SELECT 1 FROM "{self.model._meta.table}"{where} LIMIT 1'
+        return connection.execute(sql, params).fetchone() is not None
 
     def first(self) -> Model | None:
         rows = list(self[:1])
@@ -431,6 +501,44 @@ class QuerySet:
     def values(self, *fields: str) -> list[dict[str, Any]]:
         return [o.to_dict(*fields) for o in self]
 
+    def values_list(self, *fields: str, flat: bool = False) -> list[Any]:
+        """Just the columns, without building model objects (fast)."""
+        if flat and len(fields) != 1:
+            raise ValueError("flat=True needs exactly one field")
+        fs = [self.model._meta.get_field("id" if n == "pk" else n) for n in fields]
+        sql, params = self._select_sql()
+        cols = ", ".join(f'"{f.column}"' for f in fs)
+        sql = sql.replace("SELECT *", f"SELECT {cols}", 1)
+        rows = connection.execute(sql, params).fetchall()
+        if flat:
+            f = fs[0]
+            return [f.from_db(r[0]) for r in rows]
+        return [tuple(f.from_db(v) for f, v in zip(fs, r)) for r in rows]
+
+    def bulk_create(self, objs: list[Model], batch_size: int = 500) -> list[Model]:
+        """Insert many objects in one transaction (ids are filled in)."""
+        if not objs:
+            return objs
+        model = self.model
+        fields = [f for n, f in model._meta.fields.items() if n != "id"]
+        now = _dt.datetime.now().replace(microsecond=0)
+        cols = ", ".join(f'"{f.column}"' for f in fields)
+        sql = f'INSERT INTO "{model._meta.table}" ({cols}) VALUES ({", ".join("?" * len(fields))})'
+        with atomic():
+            for start in range(0, len(objs), batch_size):
+                chunk = objs[start:start + batch_size]
+                rows = []
+                for o in chunk:
+                    for f in fields:
+                        if isinstance(f, DateTimeField) and (f.auto_now or f.auto_now_add):
+                            o.__dict__[f.name] = now
+                    rows.append([f.to_db(o.__dict__.get(f.column)) for f in fields])
+                connection.executemany(sql, rows)
+                last = connection.execute("SELECT last_insert_rowid()").fetchone()[0]
+                for i, o in enumerate(chunk):
+                    o.__dict__["id"] = last - len(chunk) + 1 + i
+        return objs
+
 
 class Manager:
     def __get__(self, instance: Any, owner: type[Model]) -> QuerySet:
@@ -452,6 +560,9 @@ class Options:
         self.fields = fields
         self.table = getattr(meta, "db_table", None) or model.__name__.lower()
         self.ordering = list(getattr(meta, "ordering", []) or [])
+        self.indexes = [list(i) if isinstance(i, (list, tuple)) else [i] for i in getattr(meta, "indexes", [])]
+        # Only these fields change a value on the way out of SQLite.
+        self.converting = [f for f in fields.values() if type(f).from_db is not Field.from_db]
         self.verbose_name = getattr(meta, "verbose_name", model.__name__)
 
     def get_field(self, name: str) -> Field:
@@ -536,9 +647,11 @@ class Model(metaclass=ModelBase):
     @classmethod
     def _from_row(cls, row: sqlite3.Row) -> Model:
         obj = cls.__new__(cls)
-        keys = row.keys()
-        for name, f in cls._meta.fields.items():
-            obj.__dict__[f.column] = f.from_db(row[f.column]) if f.column in keys else f.get_default()
+        d = dict(zip(row.keys(), row))
+        for f in cls._meta.converting:
+            if f.column in d:
+                d[f.column] = f.from_db(d[f.column])
+        obj.__dict__.update(d)
         return obj
 
     def save(self) -> None:
@@ -612,6 +725,16 @@ def migrate(models: list[type[Model]] | None = None, verbose: bool = False) -> l
                     ddl = ddl.replace(" NOT NULL", "")  # SQLite needs a default for NOT NULL
                 connection.execute(f'ALTER TABLE "{table}" ADD COLUMN {ddl}')
                 changes.append(f"Added column {table}.{f.column}")
+    for model in models or list(registry.values()):
+        table = model._meta.table
+        wanted = [[f.name] for f in model._meta.fields.values() if f.db_index and not f.unique] + model._meta.indexes
+        for names in wanted:
+            cols = [model._meta.get_field(n).column for n in names]
+            index = f"idx_{table}_{'_'.join(cols)}"
+            exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?", [index]).fetchone()
+            if not exists:
+                connection.execute(f'CREATE INDEX "{index}" ON "{table}" ({", ".join(chr(34) + c + chr(34) for c in cols)})')
+                changes.append(f"Added index {index}")
     if verbose:
         for c in changes or ["No changes"]:
             print(f"  {c}")

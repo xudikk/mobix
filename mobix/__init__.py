@@ -16,17 +16,20 @@ The public API is small on purpose:
 * ``mobix.forms``     forms with validation (and ModelForm)
 * ``mobix.auth``      users, login, sign up, ``login_required``
 * ``mobix.admin``     on-device admin for your models
+* ``mobix.http``      HTTPS/JSON client for your API
+* ``mobix.storage``   persistent key-value storage
+* ``mobix.i18n``      translations (``_("text")``)
 * ``mobix.settings``  the project's ``settings.py`` with defaults
 * ``mobix.run``       start the app (called from ``main.py``)
 """
 
 from __future__ import annotations
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from . import db, forms, ui
 from .conf import settings
-from .screens import Redirect, Request, Screen
+from .screens import Redirect, Request, Screen, Tab
 from .urls import NoReverseMatch, Resolver404, path
 
 
@@ -37,14 +40,14 @@ def run(dev: bool | None = None) -> None:
 
 
 __all__ = [
-    "__version__", "db", "forms", "ui", "settings", "Redirect", "Request", "Screen", "path",
+    "__version__", "db", "forms", "ui", "settings", "Redirect", "Request", "Screen", "Tab", "path",
     "NoReverseMatch", "Resolver404", "run",
 ]
 
 
 def __getattr__(name: str):
     # auth and admin are imported on first use so apps without accounts stay light
-    if name in ("auth", "admin"):
+    if name in ("auth", "admin", "http", "storage", "i18n"):
         import importlib
 
         return importlib.import_module(f"mobix.{name}")

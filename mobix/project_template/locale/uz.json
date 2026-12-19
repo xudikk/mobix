@@ -1,0 +1,15 @@
+{
+  "Notes": "Eslatmalar",
+  "About": "Ilova haqida",
+  "What needs doing?": "Nima qilish kerak?",
+  "{left} of {total} left": "{total} tadan {left} tasi qoldi",
+  "No notes yet. Add your first one above.": "Hozircha eslatma yo'q. Birinchisini yuqoridan qo'shing.",
+  "Note": "Eslatma",
+  "Title": "Sarlavha",
+  "Saved": "Saqlandi",
+  "Deleted": "O'chirildi",
+  "Save": "Saqlash",
+  "Built with Mobix: Python screens, Flutter rendering, one-command APK.": "Mobix bilan qurilgan: Python ekranlar, Flutter chizadi, APK bitta buyruqda.",
+  "{count} notes stored on this device.": "Bu qurilmada {count} ta eslatma saqlangan.",
+  "Language": "Til"
+}

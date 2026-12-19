@@ -10,8 +10,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from flet import *  # noqa: F401,F403  (re-export the whole widget set)
 import flet as _ft
+
+
+def __getattr__(name: str) -> Any:
+    # Every Flet control, looked up on first use. A star import would load all
+    # ~400 controls at start-up (hundreds of ms); this loads only what you use.
+    try:
+        return getattr(_ft, name)
+    except AttributeError:
+        raise AttributeError(f"mobix.ui has no attribute {name!r}") from None
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(dir(_ft)))
 
 
 def Title(text: str, **kw: Any) -> _ft.Text:

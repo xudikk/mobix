@@ -37,6 +37,8 @@ class MobixApp:
     def load_project(self) -> None:
         """Import settings, models (auto-migrating the database) and urls."""
         settings.reload()
+        from . import i18n
+        i18n.reset()
         load_installed_apps()
         models_name = settings.MODELS_MODULE
         try:
@@ -96,8 +98,10 @@ class MobixApp:
             request = Request(self, url, {}, {})
             return request, self.error_view(url, exc, can_go_back)
 
-    @staticmethod
-    def _to_view(result: Any, url: str, can_go_back: bool) -> ft.View:
+    def _to_view(self, result: Any, url: str, can_go_back: bool) -> ft.View:
+        if isinstance(result, Screen) and result.tabs and result.navigation_bar is None:
+            result.navigation_bar = self._tab_bar(result.tabs, url)
+            can_go_back = can_go_back and not any(t.route == url.split("?")[0] for t in result.tabs)
         if isinstance(result, ft.View):
             result.route = result.route or url
             return result
@@ -108,6 +112,55 @@ class MobixApp:
         if isinstance(result, ft.Control):
             return Screen(body=[result], appbar=False).to_view(url, can_go_back)
         raise TypeError(f"A view must return a Screen, a list of controls or a control, not {type(result).__name__}")
+
+    def _tab_bar(self, tabs: list[Any], url: str) -> ft.NavigationBar:
+        from .i18n import gettext  # labels are translated when drawn, so a language switch shows at once
+
+        here = url.split("?")[0]
+        selected = 0
+        for i, tab in enumerate(tabs):
+            if here == tab.route or (tab.route != "/" and here.startswith(tab.route.rstrip("/") + "/")):
+                selected = i
+
+        def change(e: Any) -> None:
+            index = e.control.selected_index
+            if index != selected:
+                self.navigate(tabs[index].route, replace=True)
+
+        return ft.NavigationBar(
+            selected_index=selected,
+            on_change=change,
+            destinations=[ft.NavigationBarDestination(label=gettext(t.label), icon=t.icon or ft.Icons.CIRCLE_OUTLINED,
+                                                      selected_icon=t.selected_icon) for t in tabs],
+        )
+
+    def background(self, work: Any, then: Any = None, error: Any = None) -> None:
+        def runner() -> None:
+            try:
+                result = work()
+            except Exception as exc:  # report on the UI thread
+                log.exception("Background work failed")
+                self._call_ui(error or (lambda ex: self.toast(f"Error: {ex}")), exc)
+                return
+            if then is not None:
+                self._call_ui(then, result)
+
+        if hasattr(self.page, "run_thread"):
+            self.page.run_thread(runner)
+        else:  # tests / fake pages
+            runner()
+
+    def _call_ui(self, fn: Any, arg: Any) -> None:
+        async def call() -> None:
+            fn(arg)
+
+        if hasattr(self.page, "run_task"):
+            try:
+                self.page.run_task(call)
+                return
+            except Exception:
+                pass
+        fn(arg)
 
     def error_view(self, url: str, exc: BaseException, can_go_back: bool) -> ft.View:
         if isinstance(exc, Resolver404):
@@ -180,11 +233,19 @@ class MobixApp:
     # ------------------------------------------------------------ dev reload
     def reload_code(self) -> None:
         """Forget the project's modules, import them again and redraw every screen."""
+        import importlib.util
+
         root = _project_dir()
+        sys.dont_write_bytecode = True  # an edit within the same second could reuse a stale .pyc
         for name, mod in list(sys.modules.items()):
             f = getattr(mod, "__file__", None) or ""
             if f and os.path.abspath(f).startswith(root + os.sep) and not name.startswith("mobix"):
                 del sys.modules[name]
+                try:
+                    os.remove(importlib.util.cache_from_source(f))
+                except (OSError, ValueError, NotImplementedError):
+                    pass
+        importlib.invalidate_caches()
         for table, model in list(db.registry.items()):
             if model.__module__ not in sys.modules:
                 del db.registry[table]

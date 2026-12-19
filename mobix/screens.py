@@ -12,6 +12,19 @@ if TYPE_CHECKING:
 
 
 @dataclass
+class Tab:
+    """One item of a bottom navigation bar: Tab("Notes", "/", ui.Icons.LIST).
+
+    The label is passed through the translations when the bar is drawn.
+    """
+
+    label: str
+    route: str
+    icon: Any = None
+    selected_icon: Any = None
+
+
+@dataclass
 class Screen:
     """A whole phone screen: app bar, body and optional extras.
 
@@ -28,6 +41,7 @@ class Screen:
     scroll: bool = True
     padding: int = 16
     appbar: bool = True
+    tabs: list[Tab] = field(default_factory=list)
 
     def to_view(self, route: str, can_go_back: bool) -> ft.View:
         bar = None
@@ -102,6 +116,14 @@ class Request:
     def toast(self, message: str) -> None:
         """Show a short message at the bottom of the screen."""
         self.app.toast(message)
+
+    def background(self, work: Any, then: Any = None, error: Any = None) -> None:
+        """Run slow work (network, big queries) off the UI thread.
+
+        ``then(result)`` and ``error(exception)`` run back on the UI afterwards.
+        Without ``error``, a failure is shown as a short message.
+        """
+        self.app.background(work, then, error)
 
     def __repr__(self) -> str:
         return f"<Request {self.url}>"

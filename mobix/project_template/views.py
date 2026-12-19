@@ -4,15 +4,22 @@ Change anything here while `mobix runserver` is running and save: the
 preview window redraws in place.
 """
 
-from mobix import Screen, ui
+from mobix import Screen, Tab, i18n, ui
+from mobix.i18n import _
 
 from models import Note
+
+# Bottom navigation shared by the main screens (labels are translated when drawn).
+TABS = [
+    Tab("Notes", "/", ui.Icons.CHECKLIST),
+    Tab("About", "/about", ui.Icons.INFO_OUTLINE),
+]
 
 
 def home(request):
     notes = list(Note.objects.all())
     left = sum(1 for n in notes if not n.done)
-    field = ui.TextField(hint_text="What needs doing?", expand=True)
+    field = ui.TextField(hint_text=_("What needs doing?"), expand=True)
 
     def add(e=None):
         title = (field.value or "").strip()
@@ -46,9 +53,9 @@ def home(request):
     ]
 
     return Screen(
-        title="{{app_name}}",
+        title=_("{{app_name}}"),
+        tabs=TABS,
         actions=[
-            ui.IconButton(icon=ui.Icons.INFO_OUTLINE, on_click=lambda e: request.navigate("about")),
             ui.IconButton(
                 icon=ui.Icons.ACCOUNT_CIRCLE if request.user.is_authenticated else ui.Icons.LOGIN,
                 on_click=lambda e: request.navigate("account"),
@@ -56,47 +63,58 @@ def home(request):
         ],
         body=[
             ui.Row([field, ui.IconButton(icon=ui.Icons.ADD_CIRCLE, on_click=add)]),
-            ui.Muted(f"{left} of {len(notes)} left"),
-            *(rows or [ui.Empty("No notes yet. Add your first one above.")]),
+            ui.Muted(_("{left} of {total} left", left=left, total=len(notes))),
+            *(rows or [ui.Empty(_("No notes yet. Add your first one above."))]),
         ],
     )
 
 
 def note_detail(request, pk):
     note = Note.objects.get(pk=pk)
-    title = ui.TextField(label="Title", value=note.title)
+    title = ui.TextField(label=_("Title"), value=note.title)
     body = ui.TextField(label="Notes", value=note.body, multiline=True, min_lines=4)
 
     def save(e):
         note.title = title.value or note.title
         note.body = body.value or ""
         note.save()
-        request.toast("Saved")
+        request.toast(_("Saved"))
         request.back(refresh=True)
 
     def delete(e):
         note.delete()
-        request.toast("Deleted")
+        request.toast(_("Deleted"))
         request.back(refresh=True)
 
     return Screen(
-        title="Note",
+        title=_("Note"),
         actions=[ui.IconButton(icon=ui.Icons.DELETE_OUTLINE, on_click=delete)],
         body=[
             title,
             body,
             ui.Muted(f"Created {note.created:%d %b %Y, %H:%M}"),
-            ui.FilledButton("Save", icon=ui.Icons.CHECK, on_click=save),
+            ui.FilledButton(_("Save"), icon=ui.Icons.CHECK, on_click=save),
         ],
     )
 
 
 def about(request):
+    def set_language(e):
+        i18n.activate(e.control.value)
+        request.app.rerender_all()  # redraw every open screen in the new language
+
     return Screen(
-        title="About",
+        title=_("About"),
+        tabs=TABS,
         body=[
             ui.Title("{{app_name}}"),
-            ui.Text("Built with Mobix: Python screens, Flutter rendering, one-command APK."),
-            ui.Muted(f"{Note.objects.count()} notes stored on this device."),
+            ui.Text(_("Built with Mobix: Python screens, Flutter rendering, one-command APK.")),
+            ui.Muted(_("{count} notes stored on this device.", count=Note.objects.count())),
+            ui.Dropdown(
+                label=_("Language"),
+                value=i18n.get_language(),
+                options=[ui.DropdownOption(key="en", text="English"), ui.DropdownOption(key="uz", text="O'zbekcha")],
+                on_select=set_language,
+            ),
         ],
     )
