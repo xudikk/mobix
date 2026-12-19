@@ -121,7 +121,7 @@ def cmd_runserver(args: argparse.Namespace) -> int:
 
         url = start_in_background(port=args.admin_port or int(settings.ADMIN_PORT))
         if url:
-            print(f"  Admin (in your browser): {url}")
+            print(f"  \033[1mAdmin (in your browser): {url}\033[0m   (no account yet? mobix createsuperuser)")
     from .app import run
 
     run(dev=True)
@@ -145,7 +145,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     build_android(project, args.target, sign=not args.debug_sign,
                   universal=getattr(args, "universal", False), archs=args.arch or None,
-                  verbose=args.verbose)
+                  verbose=args.verbose, clean=args.clean)
     return 0
 
 
@@ -176,6 +176,7 @@ def _load_models() -> list[str]:
 
 
 def cmd_createsuperuser(args: argparse.Namespace) -> int:
+    """Like Django's: weak passwords get a warning you can skip, not a refusal."""
     import getpass
 
     _enter_project(args.project)
@@ -187,22 +188,36 @@ def cmd_createsuperuser(args: argparse.Namespace) -> int:
     _load_models()
     from . import auth
     from .security import validate_password
+    from .term import ask_secret, ask_yes_no
 
-    username = args.username or input("  Username: ").strip()
-    email = args.email if args.email is not None else input("  Email (optional): ").strip()
+    try:
+        suggested = getpass.getuser()
+    except Exception:
+        suggested = "admin"
+    username = args.username
+    while not username:
+        username = input(f"  Username (leave blank to use '{suggested}'): ").strip() or suggested
+        if auth._username_taken(username):
+            print("  Error: that username is already taken.")
+            username = None
+    email = args.email if args.email is not None else input("  Email address: ").strip()
     while True:
-        password = getpass.getpass("  Password (not shown): ")
-        problems = validate_password(password, username, settings.PASSWORD_MIN_LENGTH)
+        password = ask_secret("  Password: ")
+        if not password:
+            print("  Error: blank passwords aren't allowed.")
+            continue
+        if ask_secret("  Password (again): ") != password:
+            print("  Error: your passwords didn't match.")
+            continue
+        problems = validate_password(password, username, int(settings.PASSWORD_MIN_LENGTH))
         if problems:
-            print("  " + " ".join(problems))
-            continue
-        if getpass.getpass("  Repeat it: ") != password:
-            print("  They don't match.")
-            continue
+            print("  Warning: " + " ".join(problems))
+            if not ask_yes_no("  Bypass password validation and create user anyway? [y/N]: "):
+                continue
         break
-    user = auth.create_user(username, password, email, is_staff=True)
-    print(f"  ✔ Staff account '{user.username}' created in the development database.")
-    print(f"    Sign in to the admin in your browser: http://127.0.0.1:{settings.ADMIN_PORT}/admin/ (mobix runserver or mobix admin)")
+    user = auth.create_user(username, password, email, is_staff=True, validate=False)
+    print(f"  ✔ Superuser '{user.username}' created.")
+    print(f"    Admin: http://127.0.0.1:{settings.ADMIN_PORT}/admin/ (it runs with mobix runserver)")
     return 0
 
 
@@ -295,7 +310,7 @@ def make_parser() -> argparse.ArgumentParser:
     s.add_argument("--lan", action="store_true", help=argparse.SUPPRESS)  # old name of --phone
     s.add_argument("--no-window", action="store_true", help="with --phone: phones only, no window here")
     s.add_argument("--no-admin", action="store_true", help="don't start the browser admin")
-    s.add_argument("--admin-port", type=int, default=0, help="admin port (default: ADMIN_PORT, 8001)")
+    s.add_argument("--admin-port", type=int, default=0, help="admin port (default: ADMIN_PORT, 8000, like Django)")
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--no-top", action="store_true", help="don't keep the preview window on top")
     s.add_argument("--device", choices=["pixel7", "iphone15", "small", "fold"],
@@ -320,6 +335,7 @@ def make_parser() -> argparse.ArgumentParser:
             s.set_defaults(debug_sign=False)
         s.add_argument("--arch", nargs="+", choices=["arm64-v8a", "armeabi-v7a", "x86_64"],
                        help="CPU types (default: arm64-v8a armeabi-v7a)")
+        s.add_argument("--clean", action="store_true", help="throw away the last build and start over")
         s.add_argument("-v", "--verbose", action="store_true")
         s.add_argument("--project")
         s.set_defaults(func=cmd_build)
@@ -336,7 +352,7 @@ def make_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_createsuperuser)
 
     s = sub.add_parser("admin", help="open the admin website for your data (in the browser)")
-    s.add_argument("--port", type=int, default=0, help="default: ADMIN_PORT in settings (8001)")
+    s.add_argument("--port", type=int, default=0, help="default: ADMIN_PORT in settings (8000)")
     s.add_argument("--project")
     s.set_defaults(func=cmd_admin)
 

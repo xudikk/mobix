@@ -8,7 +8,7 @@
     admin.register(Note, list_display=["title", "done"], search_fields=["title"])
 
 Then ``mobix runserver`` (or ``mobix admin``) prints the address, for example
-http://127.0.0.1:8001/admin/. Only staff accounts can sign in (create one with
+http://127.0.0.1:8000/admin/. Only staff accounts can sign in (create one with
 ``mobix createsuperuser``). The admin is not part of your app: nothing of it
 goes into the APK, and the phone app has no admin screens. If your app needs
 its own management screens, build them as normal Mobix screens.

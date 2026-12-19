@@ -1,6 +1,6 @@
 """The Mobix admin: a small, safe website for your app's data.
 
-    mobix runserver          # starts it next to the preview: http://127.0.0.1:8001/admin/
+    mobix runserver          # starts it next to the preview: http://127.0.0.1:8000/admin/
     mobix admin              # only the admin
     mobix admin --port 9000
 
@@ -27,7 +27,6 @@ import threading
 import time
 import urllib.parse
 from http import HTTPStatus
-from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -39,11 +38,12 @@ log = logging.getLogger("mobix.admin")
 
 SESSION_HOURS = 12
 MAX_BODY = 1_000_000
-COOKIE = "mobix_admin"
-LOGIN_COOKIE = "mobix_admin_login"
+COOKIE = "mobix_admin"   # + "_<port>": cookies are shared by every port of 127.0.0.1
 FK_CHOICES_LIMIT = 500
 
 _sessions: dict[str, dict[str, Any]] = {}       # token hash -> {"user", "csrf", "expires"}
+_secret = token(32)                              # signs login-form tokens; new every start
+LOGIN_TOKEN_SECONDS = 2 * 3600
 _sessions_lock = threading.Lock()
 
 
@@ -225,6 +225,26 @@ SECURITY_HEADERS = {
 # --------------------------------------------------------------------------
 
 
+def login_token() -> str:
+    """A token for the login form: a timestamp signed with this server's secret (no cookie needed)."""
+    import hashlib
+    import hmac
+
+    stamp = str(int(time.time()))
+    return stamp + "." + hmac.new(_secret.encode(), stamp.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def login_token_ok(value: str) -> bool:
+    import hashlib
+    import hmac
+
+    stamp, _, sig = (value or "").partition(".")
+    if not stamp.isdigit() or time.time() - int(stamp) > LOGIN_TOKEN_SECONDS:
+        return False
+    good = hmac.new(_secret.encode(), stamp.encode(), hashlib.sha256).hexdigest()[:32]
+    return hmac.compare_digest(sig, good)
+
+
 def new_session(user_id: int) -> tuple[str, str]:
     raw = token()
     csrf = token(16)
@@ -267,17 +287,15 @@ class AdminHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:  # quiet; errors still go to the log
         log.debug("%s %s", self.address_string(), fmt % args)
 
-    def _cookies(self) -> SimpleCookie:
-        c = SimpleCookie()
-        try:
-            c.load(self.headers.get("Cookie", ""))
-        except Exception:
-            pass
-        return c
-
     def cookie(self, name: str) -> str | None:
-        m = self._cookies().get(name)
-        return m.value if m else None
+        """Read one cookie. Browsers share cookies between all ports of 127.0.0.1, so
+        other local apps' cookies arrive here too; http.cookies gives up on the whole
+        header at the first one it doesn't like, so this parser skips bad ones instead."""
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            key, sep, value = part.strip().partition("=")
+            if sep and key == name:
+                return value.strip().strip('"')
+        return None
 
     @property
     def lang(self) -> str:
@@ -320,8 +338,12 @@ class AdminHandler(BaseHTTPRequestHandler):
         body = self.rfile.read(length).decode("utf-8", errors="replace")
         return urllib.parse.parse_qs(body, keep_blank_values=True, max_num_fields=500)
 
+    @property
+    def cookie_name(self) -> str:
+        return f"{COOKIE}_{self.server.server_address[1]}"
+
     def user(self) -> Any:
-        s = get_session(self.cookie(COOKIE))
+        s = get_session(self.cookie(self.cookie_name))
         if not s:
             return None
         from .auth import User
@@ -376,8 +398,8 @@ class AdminHandler(BaseHTTPRequestHandler):
                     return self.send(HTTPStatus.FORBIDDEN, self.page(user, self.t("Forbidden"),
                                      f"<p>{esc(self.t('The form expired. Go back, reload the page and try again.'))}</p>"))
             if path == "/admin/logout/" and method == "POST":
-                end_session(self.cookie(COOKIE))
-                return self.redirect("/admin/login/", [f"{COOKIE}=; Path=/admin; Max-Age=0; HttpOnly; SameSite=Strict"])
+                end_session(self.cookie(self.cookie_name))
+                return self.redirect("/admin/login/", [f"{self.cookie_name}=; Path=/admin; Max-Age=0; HttpOnly; SameSite=Lax"])
             if path == "/admin/":
                 return self.index(user)
             parts = [p for p in path[len("/admin/"):].split("/") if p]
@@ -447,8 +469,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             data = self.form() or {}
             username = (data.get("username") or [""])[0][:150]
             password = (data.get("password") or [""])[0]
-            login_csrf = self.cookie(LOGIN_COOKIE)
-            if not self.origin_ok() or not login_csrf or (data.get("csrf") or [""])[0] != login_csrf:
+            if not self.origin_ok() or not login_token_ok((data.get("csrf") or [""])[0]):
                 error = self.t("The form expired. Go back, reload the page and try again.")
             else:
                 try:
@@ -462,9 +483,8 @@ class AdminHandler(BaseHTTPRequestHandler):
                     user.save()
                     raw, _ = new_session(user.pk)
                     return self.redirect(nxt, [
-                        f"{COOKIE}={raw}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age={SESSION_HOURS * 3600}",
-                        f"{LOGIN_COOKIE}=; Path=/admin/login/; Max-Age=0; HttpOnly; SameSite=Strict"])
-        csrf = token(16)
+                        f"{self.cookie_name}={raw}; Path=/admin; HttpOnly; SameSite=Lax; Max-Age={SESSION_HOURS * 3600}"])
+        csrf = login_token()
         body = (
             '<div class="login"><h1>' + esc(settings.APP_NAME) + " admin</h1>"
             + (f'<div class="msg bad">{esc(error)}</div>' if error else "")
@@ -477,8 +497,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             f'<div class="actions"><button class="btn">{esc(self.t("Log in"))}</button></div>'
             f'<p class="help">{esc(self.t("Staff accounts only. Create one with: mobix createsuperuser"))}</p>'
             "</form></div>")
-        self.send(HTTPStatus.OK if not error else HTTPStatus.UNAUTHORIZED, self.page(None, self.t("Log in"), body),
-                  cookies=[f"{LOGIN_COOKIE}={csrf}; Path=/admin/login/; HttpOnly; SameSite=Strict; Max-Age=3600"])
+        self.send(HTTPStatus.OK if not error else HTTPStatus.UNAUTHORIZED, self.page(None, self.t("Log in"), body))
 
     def index(self, user: Any) -> None:
         from . import admin
@@ -574,7 +593,12 @@ class AdminHandler(BaseHTTPRequestHandler):
                  + "</span></div>")
         table = (f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body_rows)}</tbody></table>" if rows else
                  f'<p class="muted">{esc(self.t("No rows."))}</p>')
-        body = (f"<h1>{esc(self.t(ma.title))}</h1>"
+        notice = ""
+        if "saved" in query:
+            notice = f'<div class="msg">{esc(self.t("Saved"))}</div>'
+        elif "deleted" in query:
+            notice = f'<div class="msg">{esc(self.t("Deleted"))}</div>'
+        body = (f"<h1>{esc(self.t(ma.title))}</h1>{notice}"
                 f'<div class="bar">{search}<a class="btn" href="/admin/{esc(ma.slug)}/add/">+ {esc(self.t("Add"))}</a></div>'
                 + "".join(filters) + table + pager)
         crumbs = f'<a href="/admin/">{esc(self.t("Admin"))}</a> › {esc(self.t(ma.title))}'
@@ -696,7 +720,7 @@ class AdminHandler(BaseHTTPRequestHandler):
 # --------------------------------------------------------------------------
 
 
-def make_server(port: int = 8001, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+def make_server(port: int = 8000, host: str = "127.0.0.1") -> ThreadingHTTPServer:
     handler = type("Handler", (AdminHandler,), {})
     server = ThreadingHTTPServer((host, port), handler)
     real_port = server.server_address[1]
@@ -706,19 +730,30 @@ def make_server(port: int = 8001, host: str = "127.0.0.1") -> ThreadingHTTPServe
     return server
 
 
-def start_in_background(port: int = 8001) -> str | None:
-    """Start the admin in a thread (used by `mobix runserver`). Returns its address, or None if the port is busy."""
+def _bind(port: int) -> ThreadingHTTPServer:
+    """Bind to ``port``, or the next free one (like a second runserver in Django needs a port)."""
+    last: OSError | None = None
+    for p in range(port, port + 20):
+        try:
+            return make_server(p)
+        except OSError as exc:
+            last = exc
+    raise OSError(f"no free port from {port} to {port + 19}") from last
+
+
+def start_in_background(port: int = 8000) -> str | None:
+    """Start the admin in a thread (used by `mobix runserver`). Returns its address."""
     try:
-        server = make_server(port)
+        server = _bind(port)
     except OSError as exc:
-        print(f"  ! Admin not started: port {port} is busy ({exc.strerror}). Use --admin-port.")
+        print(f"  ! Admin not started: {exc}. Use --admin-port.")
         return None
     threading.Thread(target=server.serve_forever, name="mobix-admin", daemon=True).start()
     return f"http://127.0.0.1:{server.server_address[1]}/admin/"
 
 
-def serve(port: int = 8001) -> None:
-    server = make_server(port)
+def serve(port: int = 8000) -> None:
+    server = _bind(port)
     print(f"  Admin: http://127.0.0.1:{server.server_address[1]}/admin/  (Ctrl+C to stop)")
     try:
         server.serve_forever()

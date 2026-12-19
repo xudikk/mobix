@@ -27,7 +27,7 @@ The public API is small on purpose:
 
 from __future__ import annotations
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 __author__ = "Xudoyberdi Egamberdiyev"
 
 from . import db, forms, ui

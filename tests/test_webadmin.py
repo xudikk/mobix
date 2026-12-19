@@ -71,7 +71,7 @@ def test_login_is_staff_only(server):
     r, page = b.login("boss", "wrong-password")
     assert r.status == 401 and "Wrong username or password." in page
     r, _ = b.login("boss", "tea-garden-42")
-    assert r.status == 303 and "mobix_admin" in b.cookies
+    assert r.status == 303 and any(k.startswith("mobix_admin_") for k in b.cookies)
     r, page = b.request("GET", "/admin/")
     assert r.status == 200 and "Note" in page and "User" in page
     for header in ("Content-Security-Policy", "X-Frame-Options", "X-Content-Type-Options"):
@@ -168,4 +168,44 @@ def test_runserver_phone_mode(project, monkeypatch, capsys):
     assert os.environ["MOBIX_VIEW"] == "phone" and os.environ["MOBIX_HOST"] == "0.0.0.0"
     assert os.environ["MOBIX_PORT"] == "8550" and os.environ["MOBIX_WINDOW"] == "1"
     assert ":8550" in out and "█" in out  # address and QR code to scan
-    assert "Admin (in your browser): http://127.0.0.1:8001/admin/" in out
+    assert "Admin (in your browser): http://127.0.0.1:8000/admin/" in out
+
+
+def test_login_survives_other_apps_cookies(server):
+    """Cookies of every app on 127.0.0.1 reach the admin; odd ones must not break the login."""
+    auth.create_user("boss", "tea-garden-42", is_staff=True)
+    b = Browser(server)
+    b.cookies.update({"theme": '{"dark":true}', "@weird": "1", "spaced": "a b"})
+    r, _ = b.login("boss", "tea-garden-42")
+    assert r.status == 303 and r.headers["Location"] == "/admin/"
+    r, page = b.request("GET", "/admin/")
+    assert r.status == 200 and "Note" in page
+
+
+def test_login_page_needs_no_cookie(server):
+    auth.create_user("boss", "tea-garden-42", is_staff=True)
+    b = Browser(server)
+    r, page = b.request("GET", "/admin/login/")
+    assert not b.cookies                      # nothing to lose: the form token is signed, not stored
+    r, _ = b.request("POST", "/admin/login/", {"username": "boss", "password": "tea-garden-42",
+                                               "csrf": "123.forged"})
+    assert r.status == 401
+    r, _ = b.request("POST", "/admin/login/", {"username": "boss", "password": "tea-garden-42",
+                                               "csrf": b.csrf(page)})
+    assert r.status == 303
+
+
+def test_createsuperuser_like_django(project, monkeypatch, capsys):
+    from mobix import term
+    from mobix.cli import main
+
+    answers = iter(["", "boss@example.com"])                  # blank username -> suggested name
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers) if "Bypass" not in prompt else "y")
+    secrets = iter(["123", "123"])
+    monkeypatch.setattr(term, "ask_secret", lambda prompt: next(secrets))
+    monkeypatch.setattr("getpass.getuser", lambda: "xudikk")
+    assert main(["createsuperuser"]) == 0
+    out = capsys.readouterr().out
+    assert "Warning:" in out                                  # weak password: a warning, not a refusal
+    u = auth.User.objects.get(username="xudikk")
+    assert u.is_staff and u.check_password("123")

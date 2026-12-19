@@ -51,12 +51,26 @@ def _ignore(directory: str, names: list[str]) -> set[str]:
     return {n for n in names if n in EXCLUDE or n.startswith("db.sqlite3") or n.endswith((".jks", ".keystore", ".pyc"))}
 
 
-def stage_project(project: Path) -> Path:
-    """Copy the app and the Mobix runtime into a clean folder Flet can build."""
+def stage_project(project: Path, clean: bool = False) -> Path:
+    """Copy the app and the Mobix runtime into the folder Flet builds from.
+
+    ``build/mobix-stage/build`` is Flet's own work folder: the generated Flutter
+    project, Gradle outputs and the Python packaged for Android. It is kept
+    between builds, so the second build only redoes what changed.
+    ``clean=True`` (``mobix build apk --clean``) starts from nothing.
+    """
     stage = project / "build" / "mobix-stage"
-    if stage.exists():
+    if clean and stage.exists():
         shutil.rmtree(stage)
-    shutil.copytree(project, stage, ignore=_ignore)
+    stage.mkdir(parents=True, exist_ok=True)
+    for entry in stage.iterdir():  # replace the app files, keep Flet's build folder
+        if entry.name == "build":
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+    shutil.copytree(project, stage, ignore=_ignore, dirs_exist_ok=True)
     runtime = Path(__file__).parent
     shutil.copytree(runtime, stage / "mobix",
                     ignore=shutil.ignore_patterns("__pycache__", "templates", "*.pyc", "webadmin.py"))  # the admin website never ships
@@ -151,6 +165,62 @@ def create_keystore(project: Path, force: bool = False) -> Path:
     return keystore
 
 
+# --------------------------------------------------------------- toolchain
+
+def toolchain() -> list[tuple[str, Path | None, str]]:
+    """What a build needs, where it is kept, and how big the one-time download is.
+
+    Everything lives in your home folder and is shared by all your projects:
+    it is downloaded by the first build only.
+    """
+    home = Path.home()
+    try:
+        import flet.version
+
+        flutter_version = flet.version.flutter_version
+    except Exception:
+        flutter_version = "?"
+    flutter = home / "flutter" / flutter_version
+    on_path = shutil.which("flutter")
+    if not flutter.exists() and on_path:
+        flutter = Path(on_path).resolve().parent.parent  # your own Flutter, used if the version matches
+    sdk_env = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    candidates = [Path(sdk_env)] if sdk_env else []
+    if sys.platform == "win32":
+        candidates.append(home / "AppData" / "Local" / "Android" / "Sdk")
+    elif sys.platform == "darwin":
+        candidates.append(home / "Library" / "Android" / "sdk")
+    else:
+        candidates.append(home / "Android" / "Sdk")
+    candidates.append(home / "Android" / "sdk")
+    sdk = next((c for c in candidates if (c / "platform-tools").exists() or (c / "cmdline-tools").exists()), None)
+    java_home = os.environ.get("JAVA_HOME")
+    jdk = Path(java_home) if java_home and Path(java_home).exists() else next(
+        iter(sorted((home / "java").glob("*"))), None) if (home / "java").exists() else None
+    gradle = home / ".gradle"
+    return [
+        (f"Flutter {flutter_version}", flutter if flutter.exists() else None, "about 1 GB"),
+        ("Android SDK", sdk, "about 1 GB"),
+        ("Java (JDK 17)", jdk, "about 200 MB"),
+        ("Gradle cache", gradle if gradle.exists() else None, "a few hundred MB"),
+    ]
+
+
+def print_toolchain(project: Path | None = None) -> None:
+    missing = []
+    for label, path, size in toolchain():
+        if path:
+            print(f"  ✔ {label}: {path}")
+        else:
+            missing.append(f"{label} ({size})")
+    if missing:
+        print("  First build on this computer: it downloads " + ", ".join(missing) + ".")
+        print("  This happens once. They are kept in your home folder and every later build")
+        print("  (of any Mobix project) reuses them.")
+    if project is not None and (project / "build" / "mobix-stage" / "build" / "flutter").exists():
+        print("  Reusing this project's last build: only what changed is rebuilt (--clean to start over).")
+
+
 # ------------------------------------------------------------------ build
 
 # Real phones are ARM. x86_64 is only needed for emulators (add it with --arch).
@@ -167,7 +237,7 @@ def _abi_of(path: Path) -> str:
 
 def build_android(project: Path, target: str = "apk", sign: bool = True, universal: bool = False,
                   archs: list[str] | None = None, verbose: bool = False,
-                  extra: list[str] | None = None) -> list[Path]:
+                  extra: list[str] | None = None, clean: bool = False) -> list[Path]:
     """Build an APK (to install) or an AAB (to upload to Google Play).
 
     Size is handled automatically: only ARM CPUs by default, one APK per CPU
@@ -176,7 +246,8 @@ def build_android(project: Path, target: str = "apk", sign: bool = True, univers
     """
     if target not in ("apk", "aab"):
         raise BuildError(f"Unknown target '{target}'. Use 'apk' or 'aab'.")
-    stage = stage_project(project)
+    print_toolchain(project if not clean else None)
+    stage = stage_project(project, clean=clean)
     out_dir = project / "build" / target
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -212,7 +283,9 @@ def build_android(project: Path, target: str = "apk", sign: bool = True, univers
         print("  No upload key yet: the APK gets a debug signature (fine for testing on your phone).")
         print("  Run 'mobix sign' once to make a release key for Google Play.")
     print(f"  Building {settings.APP_NAME} {settings.VERSION} ({target.upper()}, {', '.join(archs)}) …")
-    print("  The first build downloads Flutter and the Android tools and takes a while.")
+    import time
+
+    started = time.monotonic()
     result = subprocess.run(cmd, env=env, cwd=str(project))
     if result.returncode != 0:
         raise BuildError("The Flutter build failed (see the output above). 'mobix doctor' checks your setup.")
@@ -231,6 +304,8 @@ def build_android(project: Path, target: str = "apk", sign: bool = True, univers
         copied.append(dest)
     for dest in copied:
         print(f"  ✔ {dest.relative_to(project)}  ({dest.stat().st_size / 1_000_000:.1f} MB)")
+    minutes, seconds = divmod(int(time.monotonic() - started), 60)
+    print(f"  Built in {minutes} min {seconds} s.")
     if target == "apk" and len(copied) > 1:
         print("  Install the arm64-v8a file on modern phones; armeabi-v7a is for old 32-bit phones.")
     return copied
@@ -258,9 +333,7 @@ def doctor() -> int:
     except importlib.metadata.PackageNotFoundError:
         line(False, "Flet", "pip install mobix")
     java = shutil.which("java")
-    line(bool(java), "Java (JDK 17+) for building APKs", "install Temurin JDK 17: https://adoptium.net")
-    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-    print(f"  {'✔' if sdk else '•'} Android SDK: {sdk or 'not set, the first build installs it for you'}")
-    flutter = shutil.which("flutter")
-    print(f"  {'✔' if flutter else '•'} Flutter: {flutter or 'not on PATH, the first build installs it for you'}")
+    print(f"  {'✔' if java else '•'} java on PATH: {java or 'not needed, the first build installs JDK 17 for you'}")
+    print("  Build tools (downloaded once, shared by all projects):")
+    print_toolchain()
     return 0 if ok else 1

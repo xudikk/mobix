@@ -42,6 +42,44 @@ def test_stage_bundles_runtime(project):
         tomllib.loads(toml)  # valid TOML
 
 
+def test_stage_keeps_flet_build_folder_between_builds(project):
+    stage = stage_project(project)
+    marker = stage / "build" / "flutter" / "pubspec.yaml"   # Flet's generated Flutter project
+    marker.parent.mkdir(parents=True)
+    marker.write_text("cached")
+    (project / "extra.py").write_text("X = 1\n")
+    stage_project(project)
+    assert marker.read_text() == "cached"          # second build reuses it: no new download, no full rebuild
+    assert (stage / "extra.py").exists()
+    (project / "extra.py").unlink()
+    stage_project(project)
+    assert not (stage / "extra.py").exists()      # app files are always fresh
+    stage_project(project, clean=True)
+    assert not marker.exists()                    # --clean starts over
+
+
+def test_toolchain_report(capsys, monkeypatch, tmp_path):
+    from mobix.build import print_toolchain, toolchain
+
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.delenv("ANDROID_HOME", raising=False)
+    monkeypatch.delenv("ANDROID_SDK_ROOT", raising=False)
+    monkeypatch.delenv("JAVA_HOME", raising=False)
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    print_toolchain()
+    out = capsys.readouterr().out
+    assert "First build on this computer" in out and "This happens once" in out
+    import flet.version
+
+    (tmp_path / "flutter" / flet.version.flutter_version / "bin").mkdir(parents=True)
+    (tmp_path / "Android" / "sdk" / "platform-tools").mkdir(parents=True)
+    (tmp_path / "java" / "jdk-17").mkdir(parents=True)
+    (tmp_path / ".gradle").mkdir()
+    assert all(path for _, path, _ in toolchain())
+    print_toolchain()
+    assert "First build" not in capsys.readouterr().out   # everything is there: nothing to download
+
+
 @pytest.mark.skipif(not shutil.which("keytool"), reason="needs a JDK")
 def test_keystore_password_never_written(project, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
@@ -59,7 +97,7 @@ def test_keystore_password_never_written(project, tmp_path, monkeypatch):
 
 def test_cli_entrypoint():
     out = subprocess.run([sys.executable, "-m", "mobix", "--version"], capture_output=True, text=True)
-    assert out.stdout.strip() == "mobix 0.5.0 (by Xudoyberdi Egamberdiyev)"
+    assert out.stdout.strip() == "mobix 0.5.1 (by Xudoyberdi Egamberdiyev)"
 
 
 def test_build_commands_are_separate():

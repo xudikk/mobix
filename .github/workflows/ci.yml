@@ -57,7 +57,10 @@ jobs:
       - run: mobix new notes demo --id dev.mobix.notes
       - name: Build APK (one per CPU type)
         working-directory: demo
-        run: mobix build apk --debug-sign
+        run: |
+          start=$(date +%s)
+          mobix build apk --debug-sign
+          echo "FIRST_BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
       - name: APK sizes
         working-directory: demo
         run: |
@@ -94,6 +97,19 @@ jobs:
             echo "| $(basename "$f") | $(du -h "$f" | cut -f1) ($(stat -c %s "$f") bytes) |" >> "$GITHUB_STEP_SUMMARY"
             echo "$(basename "$f") $(stat -c %s "$f")"
           done
+      - name: Second APK build (reuses the first build's folder)
+        working-directory: demo
+        run: |
+          echo "# a change to the app, as when you build again after editing" >> views.py
+          start=$(date +%s)
+          mobix build apk --debug-sign
+          second=$(( $(date +%s) - start ))
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Build | Time |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| First APK build (tools from cache) | ${FIRST_BUILD_SECONDS} s |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Second APK build after an edit | ${second} s |" >> "$GITHUB_STEP_SUMMARY"
+          echo "first ${FIRST_BUILD_SECONDS}s, second ${second}s"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

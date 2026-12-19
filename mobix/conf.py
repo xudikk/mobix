@@ -44,7 +44,7 @@ DEFAULTS: dict[str, Any] = {
     "THEME_MODE": "system",  # "light", "dark" or "system"
     # Dev preview: a phone-shaped window ("pixel7", "iphone15", "small", "fold" or "none")
     "PREVIEW_DEVICE": "pixel7",
-    "ADMIN_PORT": 8001,     # mobix runserver / mobix admin: http://127.0.0.1:8001/admin/
+    "ADMIN_PORT": 8000,     # mobix runserver / mobix admin: http://127.0.0.1:8000/admin/
     "PREVIEW_WIDTH": 412,   # used only with PREVIEW_DEVICE = "none"
     "PREVIEW_HEIGHT": 892,
     # Extra pip requirements bundled into the APK

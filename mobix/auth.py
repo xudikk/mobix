@@ -93,13 +93,17 @@ class LoginError(Exception):
     pass
 
 
-def create_user(username: str, password: str, email: str = "", is_staff: bool = False) -> User:
+def create_user(username: str, password: str, email: str = "", is_staff: bool = False,
+                validate: bool = True) -> User:
+    """Create an account. ``validate=False`` skips the password rules (createsuperuser after you confirm)."""
     username = username.strip()
     if not username:
         raise ValueError("Username is required")
     if _username_taken(username):
         raise ValueError("That username is taken")
-    problems = validate_password(password, username, settings.PASSWORD_MIN_LENGTH)
+    if not password:
+        raise ValueError("A password is required")
+    problems = validate_password(password, username, settings.PASSWORD_MIN_LENGTH) if validate else []
     if problems:
         raise ValueError(" ".join(problems))
     user = User(username=username, email=email.strip().lower(), is_staff=is_staff)

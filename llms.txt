@@ -10,7 +10,7 @@ Developed by Xudoyberdi Egamberdiyev (github.com/xudikk/mobix).
 pip install mobix
 mobix new myapp --id com.example.myapp        # templates: --template blank|notes|todo|crud|shop|chat
 cd myapp
-mobix runserver      # live phone-shaped preview window + admin website at http://127.0.0.1:8001/admin/; reloads on save
+mobix runserver      # live phone-shaped preview window + admin website at http://127.0.0.1:8000/admin/; reloads on save
 mobix runserver --phone   # also on a real phone over Wi-Fi (QR code, opens in the phone's browser)
 mobix build apk      # APKs to install, in dist/
 mobix build aab      # bundle for Google Play
@@ -20,7 +20,7 @@ mobix sign           # once: create the release upload key (user types the passw
 ## Project files (flat modules, imported by name)
 
 - `main.py`: `import mobix; mobix.run()` (do not change)
-- `settings.py`: APP_NAME, APP_ID (Android package, e.g. "com.example.myapp"), VERSION, BUILD_NUMBER, ORG_NAME, ROOT_URLCONF="urls", INITIAL_ROUTE="/", DATABASE="db.sqlite3", THEME_COLOR ("indigo" or "#hex"), THEME_MODE ("light"|"dark"|"system"), LANGUAGE="en", LANGUAGES=["en","uz","ru"], INSTALLED_APPS=["mobix.auth","mobix.admin"], PREVIEW_DEVICE="pixel7", ADMIN_PORT=8001, REQUIREMENTS (extra PyPI packages to bundle), ANDROID_PERMISSIONS (e.g. ["android.permission.CAMERA"])
+- `settings.py`: APP_NAME, APP_ID (Android package, e.g. "com.example.myapp"), VERSION, BUILD_NUMBER, ORG_NAME, ROOT_URLCONF="urls", INITIAL_ROUTE="/", DATABASE="db.sqlite3", THEME_COLOR ("indigo" or "#hex"), THEME_MODE ("light"|"dark"|"system"), LANGUAGE="en", LANGUAGES=["en","uz","ru"], INSTALLED_APPS=["mobix.auth","mobix.admin"], PREVIEW_DEVICE="pixel7", ADMIN_PORT=8000, REQUIREMENTS (extra PyPI packages to bundle), ANDROID_PERMISSIONS (e.g. ["android.permission.CAMERA"])
 - `urls.py`: `urlpatterns = [path("/", views.home, name="home"), path("/items/<int:pk>", views.item, name="item")]`. Converters: str (default), int, slug, path.
 - `views.py`: functions `def view(request, **url_params)` returning `Screen(...)`.
 - `models.py`: `class Item(db.Model): ...`. Tables and new columns are created automatically at start.
@@ -91,7 +91,7 @@ Lookups: exact, ne, gt, gte, lt, lte, contains, icontains, startswith, in, isnul
 
 ## Accounts (mobix.auth), forms (mobix.forms), admin (mobix.admin)
 
-New projects have `INSTALLED_APPS = ["mobix.auth", "mobix.admin"]` and `*auth.urls` in urlpatterns (routes: /login "login", /register "register", /account "account"). The admin is NOT a screen in the app: it is a website that `mobix runserver` / `mobix admin` serve at http://127.0.0.1:8001/admin/ for staff accounts (development database). Don't add admin routes to urls.py; register models with `admin.register(...)`. Apps that need management screens on the phone build normal screens with @auth.staff_required.
+New projects have `INSTALLED_APPS = ["mobix.auth", "mobix.admin"]` and `*auth.urls` in urlpatterns (routes: /login "login", /register "register", /account "account"). The admin is NOT a screen in the app: it is a website that `mobix runserver` / `mobix admin` serve at http://127.0.0.1:8000/admin/ for staff accounts (development database). Don't add admin routes to urls.py; register models with `admin.register(...)`. Apps that need management screens on the phone build normal screens with @auth.staff_required.
 
 ```python
 from mobix import Screen, Redirect, auth, forms, ui, admin
@@ -149,7 +149,7 @@ Never block the UI thread with network calls; use request.background. Only https
 - `mobix runserver [--phone [--no-window]] [--device pixel7|iphone15|small|fold] [--no-frame] [--no-top] [--web] [--port N] [--no-admin] [--admin-port N]`
 - `mobix admin [--port N]`  (only the admin website)
 - `mobix migrate`
-- `mobix build apk [--universal] [--debug-sign] [--arch ...] [-v]`  (per-CPU APKs in dist/, shrunk automatically)
+- `mobix build apk [--universal] [--debug-sign] [--arch ...] [--clean] [-v]`  (per-CPU APKs in dist/, shrunk automatically; the first build on a computer downloads Flutter, Android SDK and JDK once, later builds reuse them and the project's last build)
 - `mobix build aab [--arch ...] [-v]`  (Google Play bundle; sign first with `mobix sign`)
 - `mobix sign [--force]`  (key in ~/.mobix/keys/<APP_ID>.jks; CI: MOBIX_KEYSTORE, MOBIX_KEYSTORE_PASSWORD)
 - `mobix createsuperuser [--username] [--email]`  (staff account for the admin; password typed interactively)

@@ -117,12 +117,12 @@ VERSION = "1.0.0"
 | `mobix templates`          | List templates: blank, notes, todo, crud, shop, chat                             |
 | `mobix startapp <name>`    | Add an app (models, views, urls) to the project, wired into settings and urls     |
 | `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web`, `--no-admin` |
-| `mobix admin`              | Only the admin website: http://127.0.0.1:8001/admin/ (`--port`)                  |
+| `mobix admin`              | Only the admin website: http://127.0.0.1:8000/admin/ (`--port`)                  |
 | `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
-| `mobix build apk`          | APKs to install on phones, one small file per CPU type. `--universal` for one file, `--arch` to choose CPUs |
+| `mobix build apk`          | APKs to install on phones, one small file per CPU type. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |
 | `mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
 | `mobix sign`               | Create your upload key once (you type the password); builds are signed from then on |
-| `mobix createsuperuser`    | Create a staff account for the admin (password typed by you, checked for strength) |
+| `mobix createsuperuser`    | Create a staff account for the admin, like Django: the password shows as `*`, a weak one gets a warning you can skip |
 | `mobix check`              | Security and release checklist (app id, signing key, secrets in code, risky permissions) |
 | `mobix doctor`             | Check what building needs                                                         |
 
@@ -270,7 +270,7 @@ from mobix import admin
 admin.register(Note, list_display=["title", "done"], search_fields=["title"], list_filter=["done"])
 ```
 
-**The admin is a website, not part of the app.** `mobix runserver` starts it next to the preview and prints its address, http://127.0.0.1:8001/admin/ (or run only `mobix admin`). Open it in your browser and sign in with a staff account (`mobix createsuperuser`). Every registered model gets a list with search, filters and pages, and add, edit and delete forms; users get a "new password" field and passwords are never shown. It works on the project's development database. Nothing of it goes into the APK and the phone app has no admin screens; if your app needs its own management screens, build them as normal Mobix screens.
+**The admin is a website, not part of the app.** `mobix runserver` starts it next to the preview and prints its address, http://127.0.0.1:8000/admin/ (or run only `mobix admin`). Open it in your browser and sign in with a staff account (`mobix createsuperuser`). Every registered model gets a list with search, filters and pages, and add, edit and delete forms; users get a "new password" field and passwords are never shown. It works on the project's development database. Nothing of it goes into the APK and the phone app has no admin screens; if your app needs its own management screens, build them as normal Mobix screens.
 
 `register()` options: `list_display`, `search_fields`, `list_filter` (boolean and foreign key fields), `fields`, `exclude`, `readonly_fields`, `ordering`, `list_per_page`.
 
@@ -352,6 +352,12 @@ Measured on the generated Notes app (CI, December 2026):
 | one universal APK for all CPUs (before Mobix's defaults) | 144.8 MB |
 
 What fills the arm64 APK (compressed): the Flutter UI code compiled for the phone ~15 MB, the Flutter engine ~12 MB, the Python interpreter and its native modules ~17 MB (OpenSSL, SQLite, zstd, codecs…), the Python standard library ~4 MB, your app plus Mobix and Flet ~2 MB. A Kotlin app is a few MB and a plain Flutter app about 10 MB: an embedded Python costs space. Trimming the interpreter's unused native modules and a leaner Flutter shell are on the roadmap.
+
+## Build time
+
+The **first build on a computer downloads the build tools once**: Flutter (about 1 GB), the Android SDK (about 1 GB) and Java 17 (about 200 MB), plus Gradle's packages. On a slow connection that can take an hour. They are kept in your home folder (`~/flutter/<version>`, `~/Android/sdk` or Android Studio's SDK, `~/java`, `~/.gradle`) and shared by every Mobix project, so **later builds download nothing**. If you already have Flutter of the same version on your PATH, or the Android SDK in `ANDROID_HOME`, they are used as they are. `mobix doctor` shows what is already there.
+
+Each project also keeps its last build in `build/mobix-stage/build`, so the next `mobix build apk` only redoes what changed instead of building the whole Flutter app again. `mobix build apk --clean` throws that away and starts over. Before building, Mobix prints which tools it found and which it will download.
 
 ## Signing
 
