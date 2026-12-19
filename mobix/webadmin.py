@@ -407,9 +407,9 @@ class AdminHandler(BaseHTTPRequestHandler):
 
     # ---- layout -----------------------------------------------------------
     def page(self, user: Any, title: str, body: str, crumbs: str = "") -> str:
+        here = urllib.parse.quote(self.path)
         langs = " ".join(
-            f'<a href="/admin/lang/?l={code}&next={urllib.parse.quote(self.path)}"'
-            f'{" class=\"chip on\"" if code == self.lang else " class=\"chip\""}>{code}</a>'
+            f'<a href="/admin/lang/?l={code}&next={here}" class="chip{" on" if code == self.lang else ""}">{code}</a>'
             for code in dict.fromkeys(["en", *settings.LANGUAGES]))
         nav = ""
         if user is not None:
