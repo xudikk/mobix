@@ -1,6 +1,6 @@
 """Your data. Tables are created and updated automatically on start."""
 
-from mobix import db
+from mobix import admin, db
 
 
 class Note(db.Model):
@@ -11,3 +11,6 @@ class Note(db.Model):
 
     class Meta:
         ordering = ["done", "-created"]
+
+
+admin.register(Note, list_display=["title", "done"], search_fields=["title", "body"])

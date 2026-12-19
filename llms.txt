@@ -83,6 +83,34 @@ item.category  -> Category object; item.category_id -> int
 ```
 Lookups: exact, ne, gt, gte, lt, lte, contains, icontains, startswith, in, isnull. No joins across relations in filters yet (filter by `category=obj` works). Removing/renaming columns is not automatic.
 
+## Accounts (mobix.auth), forms (mobix.forms), admin (mobix.admin)
+
+New projects have `INSTALLED_APPS = ["mobix.auth", "mobix.admin"]` and `*auth.urls, *admin.urls` in urlpatterns (routes: /login "login", /register "register", /account "account", /admin "admin", /admin/<model> "admin-list", /admin/<model>/add "admin-add", /admin/<model>/<pk> "admin-edit").
+
+```python
+from mobix import Screen, Redirect, auth, forms, ui, admin
+
+@auth.login_required            # or @auth.staff_required
+def profile(request):
+    return Screen(title=request.user.username)   # request.user.is_authenticated / is_staff
+
+auth.create_user(username, password, email="", is_staff=False)   # validates password strength
+auth.authenticate(username, password)   # -> User or raises auth.LoginError (throttled: 5 fails / 5 min)
+auth.login(request, user); auth.logout(request)
+
+class ContactForm(forms.Form):   # CharField, TextField, EmailField, PasswordField, IntegerField, FloatField, BooleanField, ChoiceField
+    email = forms.EmailField()
+    age = forms.IntegerField(min_value=13, required=False)
+    def clean_email(self, value): return value        # per-field hook; clean(self) for cross-field
+form = ContactForm(initial={...}); body=[*form.controls]; form.is_valid(); form.cleaned_data; form.errors
+NoteForm = forms.model_form(Note, fields=["title", "done"]); f = NoteForm(instance=note); f.is_valid() and f.save()
+
+admin.register(Note, list_display=["title", "done"], search_fields=["title"])
+return Redirect("login", next=request.url)   # from a view: open another screen instead
+```
+Settings: LOGIN_ROUTE, LOGIN_REDIRECT, SESSION_DAYS, AUTH_ALLOW_REGISTER, PASSWORD_MIN_LENGTH.
+Passwords: scrypt hashes; never store raw passwords or put secrets in code (APK contents are readable).
+
 ## Commands
 
 - `mobix new <name> [dir] [--id com.x.app]`
@@ -91,6 +119,8 @@ Lookups: exact, ne, gt, gte, lt, lte, contains, icontains, startswith, in, isnul
 - `mobix build apk [--universal] [--debug-sign] [--arch ...] [-v]`  (per-CPU APKs in dist/, shrunk automatically)
 - `mobix build aab [--arch ...] [-v]`  (Google Play bundle; sign first with `mobix sign`)
 - `mobix sign [--force]`  (key in ~/.mobix/keys/<APP_ID>.jks; CI: MOBIX_KEYSTORE, MOBIX_KEYSTORE_PASSWORD)
+- `mobix createsuperuser [--username] [--email]`  (staff account for the admin; password typed interactively)
+- `mobix check`  (security and release checklist)
 - `mobix doctor`
 
 ## Rules for generated code

@@ -13,17 +13,20 @@ The public API is small on purpose:
 * ``mobix.Request``   what a view receives
 * ``mobix.db``        models and queries over SQLite
 * ``mobix.ui``        every Flutter widget (via Flet) plus a few helpers
+* ``mobix.forms``     forms with validation (and ModelForm)
+* ``mobix.auth``      users, login, sign up, ``login_required``
+* ``mobix.admin``     on-device admin for your models
 * ``mobix.settings``  the project's ``settings.py`` with defaults
 * ``mobix.run``       start the app (called from ``main.py``)
 """
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
-from . import db, ui
+from . import db, forms, ui
 from .conf import settings
-from .screens import Request, Screen
+from .screens import Redirect, Request, Screen
 from .urls import NoReverseMatch, Resolver404, path
 
 
@@ -34,6 +37,15 @@ def run(dev: bool | None = None) -> None:
 
 
 __all__ = [
-    "__version__", "db", "ui", "settings", "Request", "Screen", "path",
+    "__version__", "db", "forms", "ui", "settings", "Redirect", "Request", "Screen", "path",
     "NoReverseMatch", "Resolver404", "run",
 ]
+
+
+def __getattr__(name: str):
+    # auth and admin are imported on first use so apps without accounts stay light
+    if name in ("auth", "admin"):
+        import importlib
+
+        return importlib.import_module(f"mobix.{name}")
+    raise AttributeError(f"module 'mobix' has no attribute {name!r}")

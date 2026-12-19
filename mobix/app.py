@@ -13,7 +13,7 @@ import flet as ft
 
 from . import db
 from .conf import settings
-from .screens import Request, Screen
+from .screens import Redirect, Request, Screen
 from .urls import Resolver404, Router
 
 log = logging.getLogger("mobix")
@@ -29,6 +29,7 @@ class MobixApp:
         self.dev = dev
         self.stack: list[tuple[Request, ft.View]] = []
         self.router: Router = Router([])
+        self.user: Any = None
         self.load_project()
         self.setup_page()
 
@@ -36,18 +37,28 @@ class MobixApp:
     def load_project(self) -> None:
         """Import settings, models (auto-migrating the database) and urls."""
         settings.reload()
+        load_installed_apps()
         models_name = settings.MODELS_MODULE
         try:
             importlib.import_module(models_name)
         except ModuleNotFoundError as exc:
             if exc.name != models_name:
                 raise
-        db.migrate()
         urlconf = importlib.import_module(settings.ROOT_URLCONF)
         patterns = getattr(urlconf, "urlpatterns", None)
         if patterns is None:
             raise RuntimeError(f"{settings.ROOT_URLCONF}.py must define 'urlpatterns'")
+        db.migrate()
         self.router = Router(patterns)
+        self.user = self._session_user()
+
+    @staticmethod
+    def _session_user() -> Any:
+        if "mobix.auth" in settings.INSTALLED_APPS:
+            from . import auth
+            return auth.current_user()
+        from .auth_anon import AnonymousUser
+        return AnonymousUser()
 
     def setup_page(self) -> None:
         p = self.page
@@ -72,10 +83,14 @@ class MobixApp:
         if can_go_back is None:
             can_go_back = bool(self.stack)
         try:
-            match = self.router.resolve(url)
-            request = Request(self, url, match.params, match.query)
-            result = match.route.view(request, **match.params)
-            return request, self._to_view(result, url, can_go_back)
+            for _ in range(5):  # follow Redirects, but never loop forever
+                match = self.router.resolve(url)
+                request = Request(self, url, match.params, match.query)
+                result = match.route.view(request, **match.params)
+                if not isinstance(result, Redirect):
+                    return request, self._to_view(result, url, can_go_back)
+                url = self.router.to_url(result.target, **result.params)
+            raise RuntimeError("Too many redirects")
         except Exception as exc:  # show the error on the phone instead of crashing
             log.exception("Error while rendering %s", url)
             request = Request(self, url, {}, {})
@@ -182,6 +197,15 @@ class MobixApp:
             self.sync()
             return
         self.rerender_all()
+
+
+def load_installed_apps() -> None:
+    """Import every app in INSTALLED_APPS and call its ready() hook."""
+    for name in settings.INSTALLED_APPS:
+        module = importlib.import_module(name)
+        hook = getattr(module, "ready", None)
+        if callable(hook):
+            hook()
 
 
 def run(dev: bool | None = None) -> None:

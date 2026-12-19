@@ -92,6 +92,92 @@ def cmd_sign(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_models() -> None:
+    import importlib
+
+    from . import db
+    from .app import load_installed_apps
+    from .conf import settings
+
+    load_installed_apps()
+    for name in (settings.MODELS_MODULE, settings.ROOT_URLCONF):
+        try:
+            importlib.import_module(name)
+        except ModuleNotFoundError as exc:
+            if exc.name != name:
+                raise
+    db.migrate()
+
+
+def cmd_createsuperuser(args: argparse.Namespace) -> int:
+    import getpass
+
+    _enter_project(args.project)
+    from .conf import settings
+
+    if "mobix.auth" not in settings.INSTALLED_APPS:
+        print('  Add "mobix.auth" to INSTALLED_APPS in settings.py first.')
+        return 1
+    _load_models()
+    from . import auth
+    from .security import validate_password
+
+    username = args.username or input("  Username: ").strip()
+    email = args.email if args.email is not None else input("  Email (optional): ").strip()
+    while True:
+        password = getpass.getpass("  Password (not shown): ")
+        problems = validate_password(password, username, settings.PASSWORD_MIN_LENGTH)
+        if problems:
+            print("  " + " ".join(problems))
+            continue
+        if getpass.getpass("  Repeat it: ") != password:
+            print("  They don't match.")
+            continue
+        break
+    user = auth.create_user(username, password, email, is_staff=True)
+    print(f"  ✔ Staff account '{user.username}' created in the development database.")
+    print("    On a phone, sign up in the app and mark the account as staff from the admin.")
+    return 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    """Security and release checklist."""
+    project = _enter_project(args.project)
+    from .build import signing_config
+    from .conf import settings
+
+    issues, notes = [], []
+    if settings.APP_ID.startswith("com.example."):
+        issues.append("APP_ID still starts with com.example: pick your own (Google Play rejects it).")
+    try:
+        if not signing_config(project):
+            notes.append("No upload key yet: run 'mobix sign' before building a release.")
+    except Exception as exc:
+        issues.append(str(exc))
+    if int(settings.PASSWORD_MIN_LENGTH) < 8:
+        issues.append("PASSWORD_MIN_LENGTH is below 8.")
+    if int(settings.SESSION_DAYS) > 90:
+        notes.append("SESSION_DAYS is over 90: logins stay valid a long time.")
+    risky = [p for p in settings.ANDROID_PERMISSIONS if any(w in p for w in
+             ("SMS", "CALL_LOG", "READ_CONTACTS", "ACCESS_BACKGROUND_LOCATION", "MANAGE_EXTERNAL_STORAGE"))]
+    if risky:
+        notes.append(f"Sensitive permissions need a Google Play declaration: {', '.join(risky)}")
+    import re
+
+    pattern = re.compile(r"""(?i)(api_?key|secret|token|password)\w*\s*=\s*["'][^"']{6,}["']""")
+    secretish = [f.name for f in project.glob("*.py")
+                 if pattern.search(f.read_text(encoding="utf-8", errors="ignore"))]
+    if secretish:
+        notes.append(f"Possible secrets in code ({', '.join(sorted(set(secretish)))}): anything in an APK can be read.")
+    for line in issues:
+        print(f"  ✘ {line}")
+    for line in notes:
+        print(f"  • {line}")
+    if not issues and not notes:
+        print("  ✔ No problems found.")
+    return 1 if issues else 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     from .build import doctor
 
@@ -142,6 +228,16 @@ def make_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true", help="replace the existing key (keeps a .old copy)")
     s.add_argument("--project")
     s.set_defaults(func=cmd_sign)
+
+    s = sub.add_parser("createsuperuser", help="create a staff account for the admin")
+    s.add_argument("--username")
+    s.add_argument("--email")
+    s.add_argument("--project")
+    s.set_defaults(func=cmd_createsuperuser)
+
+    s = sub.add_parser("check", help="security and release checklist")
+    s.add_argument("--project")
+    s.set_defaults(func=cmd_check)
 
     s = sub.add_parser("doctor", help="check what building an APK needs")
     s.set_defaults(func=cmd_doctor)

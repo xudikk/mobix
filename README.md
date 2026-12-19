@@ -19,7 +19,7 @@ mobix build aab        # Google Play bundle: dist/notes-0.1.0.aab
 
 *Left: the app that `mobix new` generates, running in `mobix runserver`. Right: the same window a moment after `views.py` was edited and saved. No rebuild, no restart, same screen.*
 
-> **Status: alpha (0.1).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
+> **Status: alpha (0.2).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
 
 ---
 
@@ -31,6 +31,10 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 |--------------------------|--------------------------------------------------------------------------|
 | Screens and navigation   | `urls.py` with `path("/notes/<int:pk>", views.detail, name="note")`      |
 | Data that survives       | `models.py` with a small ORM over SQLite; tables are created for you     |
+| Accounts                 | `mobix.auth`: sign up, log in, log out, `@login_required`, sessions      |
+| Forms                    | `mobix.forms`: validation with errors under each field, `ModelForm`      |
+| An admin                 | `mobix.admin`: browse, search, add, edit, delete rows, staff only        |
+| Safe defaults            | scrypt password hashes, login throttling, parameterised SQL, `mobix check` |
 | Fast feedback            | `mobix runserver`: a phone-sized window that reloads in ~10 ms on save   |
 | An app on your phone     | `mobix build apk`: one command, small per-CPU APKs, shrunk automatically |
 | A Google Play upload     | `mobix build aab`: the bundle Play asks for                              |
@@ -104,6 +108,8 @@ VERSION = "1.0.0"
 | `mobix build apk`          | APKs to install on phones, one small file per CPU type. `--universal` for one file, `--arch` to choose CPUs |
 | `mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
 | `mobix sign`               | Create your upload key once (you type the password); builds are signed from then on |
+| `mobix createsuperuser`    | Create a staff account for the admin (password typed by you, checked for strength) |
+| `mobix check`              | Security and release checklist (app id, signing key, secrets in code, risky permissions) |
 | `mobix doctor`             | Check what building needs                                                         |
 
 `mobix runserver --lan` serves the app on your Wi-Fi so you can open it in your phone's browser while you code.
@@ -151,6 +157,54 @@ note.save(); note.delete(); note.refresh_from_db()
 ```
 Lookups: `exact`, `ne`, `gt`, `gte`, `lt`, `lte`, `contains`, `icontains`, `startswith`, `in`, `isnull`. New fields become new columns automatically; removing or renaming a column is not automatic yet.
 
+## Accounts, forms and admin
+
+New projects come with them turned on:
+
+```python
+# settings.py
+INSTALLED_APPS = ["mobix.auth", "mobix.admin"]
+
+# urls.py
+from mobix import admin, auth, path
+urlpatterns = [..., *auth.urls, *admin.urls]   # /login /register /account /admin
+
+# models.py
+admin.register(Note, list_display=["title", "done"], search_fields=["title"])
+```
+
+```python
+from mobix import Screen, auth, forms, ui
+
+@auth.login_required                       # not logged in -> login screen -> back here
+def profile(request):
+    return Screen(title=request.user.username)
+
+class FeedbackForm(forms.Form):
+    email = forms.EmailField()
+    rating = forms.IntegerField(min_value=1, max_value=5)
+    message = forms.TextField(required=False)
+
+def feedback(request):
+    form = FeedbackForm()
+    def send(e):
+        if form.is_valid():                # errors appear under the fields
+            save(form.cleaned_data)
+    return Screen(title="Feedback", body=[*form.controls, ui.FilledButton("Send", on_click=send)])
+```
+
+`forms.model_form(Note, fields=[...])` or `class NoteForm(forms.ModelForm)` builds a form from a model, with `form.save()`.
+
+## Security
+
+- **Passwords**: salted scrypt hashes (OWASP parameters), checked in constant time. Weak, all-number and common passwords are refused.
+- **Logins**: 5 wrong passwords for a username pause logins for 5 minutes. Unknown usernames take as long as known ones, so they can't be guessed by timing. A session lasts `SESSION_DAYS` and only a SHA-256 hash of its token is stored.
+- **Database**: every value goes through SQLite parameters; field and table names come only from your models, so queries can't be injected.
+- **Errors**: tracebacks show only in `runserver`; a built app shows a short message.
+- **Redirects** after login only go to screens inside the app.
+- **Signing keys** stay outside the project; passwords are never written or printed.
+- **`mobix check`** flags placeholder app ids, a missing upload key, secrets in code (anything in an APK can be read) and permissions Google Play asks you to justify.
+
 ## How it works
 
 ```
@@ -175,19 +229,20 @@ The key lives in your home folder, not in the project, so it never ends up in gi
 
 ## What works today
 
-Tested (`pytest`, 17 tests) and run for real:
+Tested (`pytest`, 28 tests) and run for real:
 
 - `mobix new`, the generated app, routing, navigation, the ORM and auto-migration
 - `mobix runserver` in a real Flutter desktop window: adding notes, navigation, and hot reload in ~10 ms
 - `mobix sign` key creation (password via environment only)
+- sign up, log in, log out and password rules in the real preview window; admin and throttling in tests
 - `mobix build apk` and `mobix build aab`: built by the CI workflow on every push (`.github/workflows/ci.yml`, artifact `mobix-notes-sample`, sizes in the run summary)
 
 Not yet: iOS, push notifications.
 
 ## Roadmap
 
-1. **0.1 – Prototype** (this): `new`, `runserver`, `build apk`, `sign`, ORM, routing.
-2. **0.2 – Batteries**: forms with validation, `mobix build aab`, auth (local accounts), settings screen, i18n.
+1. **0.1 – Prototype**: `new`, `runserver`, `build apk`, `sign`, ORM, routing.
+2. **0.2 – Batteries** (this): `build aab`, smaller builds, forms, auth, admin, security checks. Next: i18n, settings screen.
 3. **0.3 – Data**: real migrations (rename/remove), relations helpers, an on-device admin screen, sync to a REST/Django backend.
 4. **0.4 – Speed**: Rust core for hot paths (query building, JSON, image work) via PyO3, measured before and after.
 5. **0.5 – Devices**: phone companion app that shows `runserver` live over Wi-Fi, push notifications, camera, location.

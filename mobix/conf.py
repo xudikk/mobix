@@ -22,12 +22,20 @@ DEFAULTS: dict[str, Any] = {
     "BUILD_NUMBER": 1,
     "DESCRIPTION": "",
     "ORG_NAME": "Example",
+    # Built-in apps to turn on, e.g. ["mobix.auth", "mobix.admin"]
+    "INSTALLED_APPS": [],
     # Routing
     "ROOT_URLCONF": "urls",
     "INITIAL_ROUTE": "/",
     # Database (SQLite). Relative paths live in the app's data folder.
     "DATABASE": "db.sqlite3",
     "MODELS_MODULE": "models",
+    # Accounts (mobix.auth)
+    "LOGIN_ROUTE": "/login",
+    "LOGIN_REDIRECT": "/",
+    "SESSION_DAYS": 30,
+    "AUTH_ALLOW_REGISTER": True,
+    "PASSWORD_MIN_LENGTH": 8,
     # Look and feel
     "THEME_COLOR": "indigo",
     "THEME_MODE": "system",  # "light", "dark" or "system"

@@ -46,7 +46,19 @@ class Screen:
             drawer=self.drawer,
             scroll=ft.ScrollMode.AUTO if self.scroll else None,
             padding=self.padding,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,  # inputs use the full width
         )
+
+
+class Redirect:
+    """Return this from a view to open another screen instead (e.g. the login screen)."""
+
+    def __init__(self, target: str, **params: Any) -> None:
+        self.target = target
+        self.params = params
+
+    def __repr__(self) -> str:
+        return f"<Redirect {self.target} {self.params}>"
 
 
 class Request:
@@ -62,6 +74,11 @@ class Request:
         self.url = url
         self.params = params
         self.query = query
+
+    @property
+    def user(self) -> Any:
+        """The logged-in user (mobix.auth), or an anonymous user."""
+        return self.app.user
 
     @property
     def page(self) -> ft.Page:

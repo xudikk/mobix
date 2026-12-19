@@ -47,7 +47,13 @@ def home(request):
 
     return Screen(
         title="{{app_name}}",
-        actions=[ui.IconButton(icon=ui.Icons.INFO_OUTLINE, on_click=lambda e: request.navigate("about"))],
+        actions=[
+            ui.IconButton(icon=ui.Icons.INFO_OUTLINE, on_click=lambda e: request.navigate("about")),
+            ui.IconButton(
+                icon=ui.Icons.ACCOUNT_CIRCLE if request.user.is_authenticated else ui.Icons.LOGIN,
+                on_click=lambda e: request.navigate("account"),
+            ),
+        ],
         body=[
             ui.Row([field, ui.IconButton(icon=ui.Icons.ADD_CIRCLE, on_click=add)]),
             ui.Muted(f"{left} of {len(notes)} left"),
