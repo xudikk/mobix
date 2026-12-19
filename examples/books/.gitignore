@@ -1,0 +1,5 @@
+assets/fonts/
+db.sqlite3*
+build/
+dist/
+__pycache__/

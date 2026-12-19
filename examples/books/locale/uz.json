@@ -1,0 +1,20 @@
+{
+  "Books": "Kitoblar",
+  "Stats": "Statistika",
+  "My books": "Kitoblarim",
+  "{n} on the shelf": "Javonda {n} ta",
+  "Search books": "Kitob qidirish",
+  "Tap + to add your first book.": "Birinchi kitobni qo'shish uchun + ni bosing.",
+  "No books yet": "Hali kitob yo'q",
+  "New book": "Yangi kitob",
+  "Title": "Nomi",
+  "Author": "Muallif",
+  "Pages": "Sahifalar",
+  "pages": "sahifa",
+  "Required": "Majburiy",
+  "Read": "O'qilgan",
+  "To read": "O'qiladi",
+  "Mark as read": "O'qildi deb belgilash",
+  "Mark as unread": "O'qilmagan deb belgilash",
+  "Reading goal": "O'qish maqsadi"
+}

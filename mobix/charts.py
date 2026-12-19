@@ -112,10 +112,12 @@ class LineChart(_Chart):
                                                     stroke_cap=ft.StrokeCap.ROUND, stroke_join=ft.StrokeJoin.ROUND)))
         if self._show_last:
             x, y = pts[-1]
+            near_top = y < top + 16          # no room above the point: write the value under it
             shapes += [cv.Circle(x, y, 9, paint=ft.Paint(color=theme.alpha(c, 0.2))),
                        cv.Circle(x, y, 4.5, paint=ft.Paint(color=c)),
-                       cv.Text(x - 4, y - 14, self._format(vals[-1]), style=ft.TextStyle(
-                           size=12, weight=ft.FontWeight.W_700, color=c), alignment=ft.Alignment.BOTTOM_RIGHT)]
+                       cv.Text(x - 10, y + (12 if near_top else -12), self._format(vals[-1]), style=ft.TextStyle(
+                           size=12, weight=ft.FontWeight.W_700, color=c),
+                           alignment=ft.Alignment.TOP_RIGHT if near_top else ft.Alignment.BOTTOM_RIGHT)]
         if self._labels:
             n = len(self._labels)
             for i, lab in enumerate(self._labels):

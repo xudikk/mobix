@@ -19,6 +19,8 @@ mobix build aab                      # Google Play bundle: dist/mysite-0.1.0.aab
 
 `mobix <command>` and `python manage.py <command>` are the same thing.
 
+**Documentation:** [First app in 15 minutes](docs/first-app.md) · [Themes](docs/design/themes.md) · [Components](docs/design/components.md) · [Motion](docs/design/motion.md) · [Templates](docs/templates.md) · [Guide](docs/guide/project.md). The same pages build into a documentation site (`mkdocs serve`, or the Docs workflow on GitHub Pages). Runnable examples: [`examples/books`](examples/books) (the tutorial) and [`examples/gallery`](examples/gallery) (every component).
+
 <p>
   <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-shop.png" width="200" alt="Shop template, clean theme">
   <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-finance-glass-dark.png" width="200" alt="Finance template, glass theme, dark">
@@ -312,13 +314,14 @@ def home(request):
 **Views** take a `request` (plus URL parameters) and return a `Screen`, a list of controls, or a raw `ft.View`.
 
 ```python
-Screen(title="", body=[...], actions=[...], fab=None, navigation_bar=None,
-       drawer=None, scroll=True, padding=16, appbar=True, tabs=[...])
+Screen(title="", body=[...], subtitle="", actions=[...], fab=None, navigation_bar=None,
+       drawer=None, scroll=True, padding=16, spacing=12, appbar=True, tabs=[...], background=None)
 
 request.navigate("note-detail", pk=3)   # by name, or request.navigate("/about"); slides in
 request.navigate("home", replace=True)  # clear the back stack (no slide, like after login)
 request.back(refresh=True)              # go back and redraw the previous screen in place
 request.refresh()                       # redraw this screen in place (after changing data)
+request.refresh(tab="done")             # ...with a new ?query: small screen state lives in the URL
 request.toast("Saved")                  # short message at the bottom
 request.params, request.query           # URL params and ?query
 ```
@@ -355,7 +358,7 @@ price = db.FloatField(db_index=True)               # or class Meta: indexes = [(
 from mobix import Tab, http, storage
 from mobix.i18n import _
 
-TABS = [Tab("Notes", "/", ui.Icons.CHECKLIST), Tab("About", "/about", ui.Icons.INFO_OUTLINE)]  # labels translated when drawn
+TABS = [Tab("Notes", "/", "checklist"), Tab("About", "/about", "info")]  # icon names or ui.Icons; labels translated
 return Screen(title=_("Notes"), tabs=TABS, body=[...])   # bottom navigation, tabs don't stack
 
 api = http.Client("https://api.example.com", headers={"Authorization": f"Bearer {token}"})
