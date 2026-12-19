@@ -152,37 +152,15 @@ def test_login_throttling(project, fake_page):
         auth.create_user("Sara", "another-pass-9")
 
 
-def test_admin_is_staff_only_and_edits_rows(project, fake_page):
+def test_admin_is_not_in_the_app(project, fake_page):
     from mobix import auth
 
     app = MobixApp(fake_page, dev=True)
+    app.user = auth.create_user("boss", "tea-garden-42", is_staff=True)
     app.navigate("/admin", replace=True)
-    assert fake_page.views[-1].appbar.title.value == "Log in"
-
-    user = auth.create_user("bob", "tea-garden-42")
-    app.user = user
-    app.navigate("/admin", replace=True)
-    assert fake_page.views[-1].appbar.title.value == "No access"
-
-    user.is_staff = True
-    user.save()
-    import models
-
-    models.Note.objects.create(title="Hello admin")
-    app.navigate("/admin", replace=True)
-    assert {"Note", "User"} <= set(texts(fake_page.views[-1]))
-    app.navigate("admin-list", model="note")
-    lst = fake_page.views[-1]
-    assert "Hello admin" in texts(lst)
-    find(lst, ft.ListTile)[0].on_click(None)
-    edit = fake_page.views[-1]
-    title = find(edit, ft.TextField)[0]
-    title.value = "Edited in admin"
-    find(edit, ft.FilledButton)[0].on_click(None)
-    assert models.Note.objects.first().title == "Edited in admin"
-    app.navigate("admin-edit", model="user", pk=user.pk)
-    labels = [c.label for c in find(fake_page.views[-1], ft.TextField)]
-    assert "Password" not in labels  # never shown or editable in the admin
+    assert fake_page.views[-1].appbar.title.value == "Screen not found"  # no admin screens on the phone
+    app.navigate("/account", replace=True)
+    assert "Admin" not in texts(fake_page.views[-1])
 
 
 def test_check_command(project, capsys):

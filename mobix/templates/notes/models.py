@@ -13,4 +13,4 @@ class Note(db.Model):
         ordering = ["done", "-created"]
 
 
-admin.register(Note, list_display=["title", "done"], search_fields=["title", "body"])
+admin.register(Note, list_display=["title", "done"], search_fields=["title", "body"], list_filter=["done"])

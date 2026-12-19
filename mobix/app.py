@@ -19,6 +19,19 @@ from .urls import Resolver404, Router
 
 log = logging.getLogger("mobix")
 
+# What a screen is made of. Refreshing a screen copies these onto the View that is
+# already on the phone, so Flutter redraws it in place instead of opening a new page.
+VIEW_PARTS = ("controls", "appbar", "bottom_appbar", "navigation_bar", "floating_action_button",
+              "floating_action_button_location", "drawer", "end_drawer", "bgcolor", "padding", "scroll",
+              "spacing", "horizontal_alignment", "vertical_alignment", "decoration", "route")
+
+
+def morph(old: ft.View, new: ft.View) -> ft.View:
+    """Give ``old`` the contents of ``new`` and return ``old`` (same object, same page on screen)."""
+    for part in VIEW_PARTS:
+        setattr(old, part, getattr(new, part, None))
+    return old
+
 
 def _project_dir() -> str:
     return os.path.abspath(os.environ.get("MOBIX_PROJECT_DIR", os.getcwd()))
@@ -32,6 +45,7 @@ class MobixApp:
         self.router: Router = Router([])
         self.user: Any = None
         self.frame: Any = None
+        self._dirty: set[int] = set()   # ids of views whose contents changed since the last draw
         self.load_project()
         self.setup_page()
 
@@ -53,6 +67,7 @@ class MobixApp:
         if patterns is None:
             raise RuntimeError(f"{settings.ROOT_URLCONF}.py must define 'urlpatterns'")
         db.migrate()
+        prune_admin()
         self.router = Router(patterns)
         self.user = self._session_user()
 
@@ -196,17 +211,40 @@ class MobixApp:
             ],
         )
 
-    def sync(self) -> None:
-        self.page.views.clear()
-        if self.frame is not None and self.stack:  # phone preview: only the top screen, inside the device
-            self.page.views.append(self.frame.wrap(self.stack[-1][1], can_go_back=len(self.stack) > 1))
+    def _put(self, index: int, built: tuple[Request, ft.View]) -> None:
+        """Place a freshly built screen at ``index``, reusing the View that is already there."""
+        request, view = built
+        if index < len(self.stack):
+            old = self.stack[index][1]
+            self.stack[index] = (request, morph(old, view))
+            self._dirty.add(id(old))
         else:
-            self.page.views.extend(view for _, view in self.stack)
+            self.stack.append(built)
+            self._dirty.add(id(view))
+
+    def sync(self, animate: bool = True) -> None:
+        views = [view for _, view in self.stack]
+        if self.frame is not None and views:  # phone preview: screens slide inside the device body
+            root = self.frame.root
+            if len(self.page.views) != 1 or self.page.views[0] is not root:
+                self.page.views.clear()
+                self.page.views.append(root)
+            self.frame.show(views, self._dirty, animate)
+        elif len(self.page.views) != len(views) or any(a is not b for a, b in zip(self.page.views, views)):
+            self.page.views.clear()
+            self.page.views.extend(views)
+        self._dirty.clear()
         self.page.update()
 
     # ------------------------------------------------------------ navigation
     def navigate(self, target: str, replace: bool = False, **params: Any) -> None:
+        """Open a screen. ``replace=True`` swaps the whole stack (tabs, after login) without a page transition."""
         url = self.router.to_url(target, **params) if not target.startswith("/") or params else target
+        if replace and self.stack:
+            del self.stack[1:]
+            self._put(0, self.build(url, can_go_back=False))
+            self.sync(animate=False)
+            return
         if replace:
             self.stack.clear()
         self.stack.append(self.build(url))
@@ -216,28 +254,28 @@ class MobixApp:
         if len(self.stack) > 1:
             self.stack.pop()
             if refresh:
-                self.refresh()  # redraw the screen we came back to
+                self.refresh()  # redraw the screen we came back to, in place
                 return
             self.sync()
 
     def refresh(self, request: Request | None = None) -> None:
-        """Rebuild one screen (or the top one) in place, keeping the back stack."""
+        """Redraw one screen (or the top one) in place, keeping the back stack and the page itself."""
         if not self.stack:
             return
         index = len(self.stack) - 1
         for i, (req, _) in enumerate(self.stack):
             if req is request:
                 index = i
-        url = self.stack[index][0].url
-        self.stack[index] = self.build(url, can_go_back=index > 0)
+        self._put(index, self.build(self.stack[index][0].url, can_go_back=index > 0))
         self.sync()
 
     def rerender_all(self) -> None:
+        """Redraw every open screen in place (hot reload): no page is closed or opened again."""
         urls = [req.url for req, _ in self.stack] or [settings.INITIAL_ROUTE]
-        self.stack = []
+        del self.stack[len(urls):]
         for i, url in enumerate(urls):
-            self.stack.append(self.build(url, can_go_back=i > 0))
-        self.sync()
+            self._put(i, self.build(url, can_go_back=i > 0))
+        self.sync(animate=False)
 
     def toast(self, message: str) -> None:
         self.page.show_dialog(ft.SnackBar(ft.Text(message), duration=1500))
@@ -270,7 +308,7 @@ class MobixApp:
         except Exception as exc:
             log.exception("Reload failed")
             self.stack = [(Request(self, "/", {}, {}), self.error_view("(reload)", exc, False))]
-            self.sync()
+            self.sync(animate=False)
             return
         self.rerender_all()
 
@@ -297,6 +335,15 @@ def material_theme(seed: str, dark: bool) -> ft.Theme:
         page_transitions=ft.PageTransitionsTheme(android=ft.PageTransitionTheme.PREDICTIVE,
                                                  ios=ft.PageTransitionTheme.CUPERTINO),
     )
+
+
+def prune_admin() -> None:
+    """Forget admin registrations of models that no longer exist (after a hot reload)."""
+    admin = sys.modules.get("mobix.admin")
+    if admin is not None:
+        for slug, ma in list(admin.site.items()):
+            if db.registry.get(slug) is not ma.model:
+                del admin.site[slug]
 
 
 def load_installed_apps() -> None:
@@ -330,8 +377,36 @@ def run(dev: bool | None = None) -> None:
             start_watcher(app, project)
         app.start()
 
-    view = ft.AppView.WEB_BROWSER if os.environ.get("MOBIX_VIEW") == "web" else ft.AppView.FLET_APP
+    mode = os.environ.get("MOBIX_VIEW", "window")
     port = int(os.environ.get("MOBIX_PORT", "0"))
     host = os.environ.get("MOBIX_HOST") or None
     assets = os.path.join(project, "assets")
-    ft.run(main, view=view, port=port, host=host, assets_dir=assets if os.path.isdir(assets) else "assets")
+    assets_dir = assets if os.path.isdir(assets) else "assets"
+    view = ft.AppView.FLET_APP
+    if mode == "web":
+        view = ft.AppView.WEB_BROWSER
+    elif mode == "phone":  # Wi-Fi: phones open it in the browser, this computer gets the phone window too
+        os.environ["FLET_FORCE_WEB_SERVER"] = "1"   # serve over HTTP without opening a browser here
+        view = ft.AppView.WEB_BROWSER
+        if os.environ.get("MOBIX_WINDOW", "1") == "1":
+            import threading
+            threading.Thread(target=_open_window, args=(port, assets_dir), daemon=True).start()
+    ft.run(main, view=view, port=port, host=host, assets_dir=assets_dir)
+
+
+def _open_window(port: int, assets_dir: str) -> None:
+    """Open the desktop phone window on the same server the phones use (one more session)."""
+    import socket
+    import time
+
+    for _ in range(200):  # wait up to 20 s for the server
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                break
+        except OSError:
+            time.sleep(0.1)
+    try:
+        from flet_desktop import open_flet_view
+        open_flet_view(f"http://127.0.0.1:{port}", os.path.abspath(assets_dir), False)
+    except Exception as exc:  # no desktop client here (a server): phones still work
+        log.warning("Could not open the preview window: %s", exc)

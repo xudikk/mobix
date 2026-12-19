@@ -32,6 +32,7 @@ def test_stage_bundles_runtime(project):
     stage = stage_project(project)
     assert (stage / "main.py").exists() and (stage / "mobix" / "app.py").exists()
     assert not (stage / "mobix" / "templates").exists()
+    assert not (stage / "mobix" / "webadmin.py").exists()  # the admin website is not part of the app
     assert not (stage / "build").exists()
     toml = (stage / "pyproject.toml").read_text()
     assert '"flet==1.1.4"' in toml and 'product = "Notes"' in toml
@@ -58,7 +59,7 @@ def test_keystore_password_never_written(project, tmp_path, monkeypatch):
 
 def test_cli_entrypoint():
     out = subprocess.run([sys.executable, "-m", "mobix", "--version"], capture_output=True, text=True)
-    assert out.stdout.strip() == "mobix 0.4.0 (by Xudoyberdi Egamberdiyev)"
+    assert out.stdout.strip() == "mobix 0.5.0 (by Xudoyberdi Egamberdiyev)"
 
 
 def test_build_commands_are_separate():

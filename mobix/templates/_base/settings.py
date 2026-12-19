@@ -6,7 +6,8 @@ VERSION = "0.1.0"
 BUILD_NUMBER = 1
 ORG_NAME = "{{org_name}}"
 
-# Built-in apps: accounts (login, sign up) and the on-device admin.
+# Built-in apps: accounts (login, sign up) and the admin website
+# (mobix runserver prints its address; it opens in your browser, not in the app).
 INSTALLED_APPS = ["mobix.auth", "mobix.admin"]
 
 ROOT_URLCONF = "urls"

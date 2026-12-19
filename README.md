@@ -9,7 +9,8 @@ Routing, models, a live phone preview and a one-command APK, out of the box. Flu
 pip install mobix
 mobix new notes
 cd notes
-mobix runserver        # phone-sized preview window, updates on every save
+mobix runserver        # phone-shaped preview window + admin website, updates on every save
+mobix runserver --phone   # also on your real phone over Wi-Fi (scan the QR code)
 mobix build apk        # APKs to install: dist/notes-0.1.0-arm64-v8a.apk …
 mobix build aab        # Google Play bundle: dist/notes-0.1.0.aab
 ```
@@ -23,7 +24,7 @@ mobix build aab        # Google Play bundle: dist/notes-0.1.0.aab
 
 *Real screenshots of `mobix runserver`: the shop, todo, crud and chat templates (the last in dark mode). The preview is a phone, not a box: rounded body, status bar with the clock, camera cut-out and gesture bar, at the device's real size. Save a file and the screen updates in place, no rebuild, no restart.*
 
-> **Status: alpha (0.4).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
+> **Status: alpha (0.5).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
 
 ---
 
@@ -37,7 +38,7 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 | Data that survives       | `models.py` with a small ORM over SQLite; tables are created for you     |
 | Accounts                 | `mobix.auth`: sign up, log in, log out, `@login_required`, sessions      |
 | Forms                    | `mobix.forms`: validation with errors under each field, `ModelForm`      |
-| An admin                 | `mobix.admin`: browse, search, add, edit, delete rows, staff only        |
+| An admin website         | `mobix.admin`: in your browser, search, filters, add, edit, delete, staff only |
 | Safe defaults            | scrypt password hashes, login throttling, parameterised SQL, `mobix check` |
 | Talking to a server      | `mobix.http`: HTTPS/JSON client; `request.background()` keeps the UI smooth |
 | Small saved settings     | `mobix.storage`: `storage.set("theme", "dark")`, kept across restarts     |
@@ -113,7 +114,8 @@ VERSION = "1.0.0"
 | `mobix new <name> [--template t] [--id com.x.app]` | Create a working project from a template (`blank` by default) |
 | `mobix templates`          | List templates: blank, notes, todo, crud, shop, chat                             |
 | `mobix startapp <name>`    | Add an app (models, views, urls) to the project, wired into settings and urls     |
-| `mobix runserver`          | Live preview in a phone-shaped window. `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web`, `--lan` |
+| `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web`, `--no-admin` |
+| `mobix admin`              | Only the admin website: http://127.0.0.1:8001/admin/ (`--port`)                  |
 | `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
 | `mobix build apk`          | APKs to install on phones, one small file per CPU type. `--universal` for one file, `--arch` to choose CPUs |
 | `mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
@@ -122,19 +124,18 @@ VERSION = "1.0.0"
 | `mobix check`              | Security and release checklist (app id, signing key, secrets in code, risky permissions) |
 | `mobix doctor`             | Check what building needs                                                         |
 
-`mobix runserver --lan` serves the app on your Wi-Fi so you can open it in your phone's browser while you code.
 
 ## Templates
 
 ```bash
-mobix new myapp                    # blank: home + settings tabs, accounts and admin
+mobix new myapp                    # blank: home + settings tabs, accounts, admin website
 mobix new myshop --template shop   # catalog, product page, cart, checkout, orders
 mobix templates                    # see them all
 ```
 
 | Template | What you get |
 |---|---|
-| `blank` (default) | Home and Settings tabs, language picker, accounts and admin turned on |
+| `blank` (default) | Home and Settings tabs, language picker, accounts and the admin website turned on |
 | `notes` | Notes with a detail screen |
 | `todo` | Tasks with priorities and All / Active / Done tabs |
 | `crud` | A contacts book: list, search, create, edit, delete with a ModelForm |
@@ -163,6 +164,16 @@ mobix runserver --no-frame           # a plain window
 ```
 
 Set `PREVIEW_DEVICE` in `settings.py` to make a device your default.
+
+**It moves like a phone.** The phone body is drawn once and stays. Opening a screen slides it in from the right while the one below moves a little to the left, like Android; Back slides it out and the screen underneath is exactly as you left it (scroll position, typed text). Switching tabs, `request.refresh()` and hot reload redraw the screen in place: nothing closes and opens again. In the built app the same rule holds: a refresh changes the page that is already open instead of pushing a new one.
+
+## On your real phone, over Wi-Fi
+
+```bash
+mobix runserver --phone
+```
+
+prints your computer's address and a QR code. Scan it with the phone's camera (phone and computer on the same Wi-Fi) and the app opens in the phone's browser, at the phone's real size, with real touch and the real keyboard. The phone-shaped window opens on the computer as well. Every save reloads both. In Chrome, **⋮ → Add to Home screen** gives it an icon and opens it full screen like an installed app. Nothing is installed and no APK is built. While it runs, anyone on the same Wi-Fi can open it, so use it on your own network. `--no-window` serves phones only.
 
 ## Look and feel
 
@@ -237,7 +248,7 @@ request.background(lambda: api.get("/todos").json(), then=show_todos)  # network
 storage.set("theme", "dark"); storage.get("theme", "system")
 ```
 
-**Languages.** Mobix is English by default. Its own screens (log in, sign up, account, admin, form errors, error screens) also come in **Uzbek (`uz`)** and **Russian (`ru`)**, and new projects ship `locale/uz.json` and `locale/ru.json` plus a language picker. Add your own strings to `locale/<code>.json` (`{"Notes": "Eslatmalar"}`); they override Mobix's. `i18n.activate("ru")` switches and remembers the language. Translations for more languages are welcome as pull requests to `mobix/locale/`. HTTPS certificates are verified (certifi is bundled into every APK); plain `http://` needs `allow_http=True`.
+**Languages.** Mobix is English by default. Its own screens and the admin website (log in, sign up, account, admin, form errors, error screens) also come in **Uzbek (`uz`)** and **Russian (`ru`)**, and new projects ship `locale/uz.json` and `locale/ru.json` plus a language picker. Add your own strings to `locale/<code>.json` (`{"Notes": "Eslatmalar"}`); they override Mobix's. `i18n.activate("ru")` switches and remembers the language. Translations for more languages are welcome as pull requests to `mobix/locale/`. HTTPS certificates are verified (certifi is bundled into every APK); plain `http://` needs `allow_http=True`.
 
 ## Accounts, forms and admin
 
@@ -248,12 +259,17 @@ New projects come with them turned on:
 INSTALLED_APPS = ["mobix.auth", "mobix.admin"]
 
 # urls.py
-from mobix import admin, auth, path
-urlpatterns = [..., *auth.urls, *admin.urls]   # /login /register /account /admin
+from mobix import auth, path
+urlpatterns = [..., *auth.urls]                # /login /register /account
 
 # models.py
-admin.register(Note, list_display=["title", "done"], search_fields=["title"])
+from mobix import admin
+admin.register(Note, list_display=["title", "done"], search_fields=["title"], list_filter=["done"])
 ```
+
+**The admin is a website, not part of the app.** `mobix runserver` starts it next to the preview and prints its address, http://127.0.0.1:8001/admin/ (or run only `mobix admin`). Open it in your browser and sign in with a staff account (`mobix createsuperuser`). Every registered model gets a list with search, filters and pages, and add, edit and delete forms; users get a "new password" field and passwords are never shown. It works on the project's development database. Nothing of it goes into the APK and the phone app has no admin screens; if your app needs its own management screens, build them as normal Mobix screens.
+
+`register()` options: `list_display`, `search_fields`, `list_filter` (boolean and foreign key fields), `fields`, `exclude`, `readonly_fields`, `ordering`, `list_per_page`.
 
 ```python
 from mobix import Screen, auth, forms, ui
@@ -284,6 +300,7 @@ def feedback(request):
 - **Database**: every value goes through SQLite parameters; field and table names come only from your models, so queries can't be injected.
 - **Errors**: tracebacks show only in `runserver`; a built app shows a short message.
 - **Redirects** after login only go to screens inside the app.
+- **Admin website**: listens on 127.0.0.1 only and refuses other Host headers (no DNS rebinding); active staff accounts only, with the same password checks and login limit; HttpOnly, SameSite=Strict session cookie of which only a hash is kept; a CSRF token and an Origin check on every form; a strict Content-Security-Policy with no scripts at all, X-Frame-Options DENY and no-store; tracebacks never reach the browser.
 - **Signing keys** stay outside the project; passwords are never written or printed.
 - **`mobix check`** flags placeholder app ids, a missing upload key, secrets in code (anything in an APK can be read) and permissions Google Play asks you to justify.
 
@@ -342,12 +359,14 @@ The key lives in your home folder, not in the project, so it never ends up in gi
 
 ## What works today
 
-Tested (`pytest`, 54 tests) and run for real:
+Tested (`pytest`, 61 tests) and run for real:
 
 - `mobix new`, the generated app, routing, navigation, the ORM and auto-migration
-- `mobix runserver` in a real Flutter desktop window: adding notes, navigation, and hot reload in ~10 ms
+- `mobix runserver` in a real Flutter desktop window: navigation with sliding screens, tabs, refresh in place, and hot reload in ~30 ms
+- `mobix runserver --phone`: the app served over the network with the QR code; the desktop window connected to that server like a phone does (a phone's browser itself was not tested here)
+- the admin website: sign-in, search, filters, add, edit, delete, CSRF and Host checks, over real HTTP
 - `mobix sign` key creation (password via environment only)
-- sign up, log in, log out and password rules in the real preview window; admin and throttling in tests
+- sign up, log in, log out and password rules in the real preview window; throttling in tests
 - `mobix build apk` and `mobix build aab`: built by the CI workflow on every push ([`ci.yml`](https://github.com/xudikk/mobix/blob/main/.github/workflows/ci.yml), artifact `mobix-notes-sample`, sizes in the run summary)
 
 Not yet: iOS, push notifications.
@@ -357,10 +376,11 @@ Not yet: iOS, push notifications.
 1. **0.1 – Prototype**: `new`, `runserver`, `build apk`, `sign`, ORM, routing.
 2. **0.2 – Batteries**: `build aab`, smaller builds, forms, auth, admin, security checks.
 3. **0.3 – Speed and building blocks**: faster ORM and start-up, transactions, bulk writes, indexes, HTTP client, storage, tabs, i18n.
-4. **0.4 – Templates and design** (this): six project templates, `startapp`, phone-shaped preview, Material 3 defaults.
-5. **0.5 – Data**: real migrations (rename/remove columns), sync with a REST/Django backend, settings screen.
-6. **0.6 – Smaller and faster**: trim the embedded Python's unused native modules, a leaner Flutter shell, Rust only where profiling shows computation is the bottleneck.
-7. **0.7 – Devices**: phone companion app that shows `runserver` live over Wi-Fi, push notifications, camera, location.
+4. **0.4 – Templates and design**: six project templates, `startapp`, phone-shaped preview, Material 3 defaults.
+5. **0.5 – Feels like a phone** (this): screens slide in and out, refresh in place, `runserver --phone` over Wi-Fi, the admin as a website.
+6. **0.6 – Data**: real migrations (rename/remove columns), sync with a REST/Django backend, settings screen.
+7. **0.7 – Smaller and faster**: trim the embedded Python's unused native modules, a leaner Flutter shell, Rust only where profiling shows computation is the bottleneck.
+8. **0.8 – Devices**: a Mobix companion app for Android (runserver without the browser), push notifications, camera, location.
 
 ## Compared with
 

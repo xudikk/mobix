@@ -9,6 +9,12 @@ phone.
     mobix runserver --device iphone15     # or pixel7 (default), small, fold
     mobix runserver --no-frame            # plain window, no phone body
 
+The phone body is drawn once. Opening a screen slides it in from the right
+over the one below (which moves a little to the left, like Android); going
+back slides it out again, and the screen underneath is still there exactly as
+you left it. Refreshing a screen redraws it in place. Nothing closes and
+reopens, so it feels like using a real phone.
+
 Keys: Esc = Android back. Drag the status bar to move the window; the small
 x on the frame closes it.
 """
@@ -41,6 +47,8 @@ DEVICES = {
     "fold": Device("Foldable (inner)", 673, 841, 22, "punch"),
 }
 DEFAULT_DEVICE = "pixel7"
+SLIDE_MS = 280      # how long a screen takes to slide in or out
+PARALLAX = 0.25     # how far the screen underneath moves left while another opens
 
 
 class Frame:
@@ -51,6 +59,10 @@ class Frame:
         self.clock = ft.Text(self._now(), size=14 if device.cutout == "island" else 13,
                              weight=ft.FontWeight.W_600)
         self._ticker_started = False
+        self._root: ft.View | None = None
+        self.screens = ft.Stack(expand=True)           # one layer per screen in the back stack
+        self.layers: list[tuple[ft.View, ft.Container]] = []
+        self._serial = 0
 
     @staticmethod
     def _now() -> str:
@@ -154,13 +166,20 @@ class Frame:
             expand=True,
         )
 
-    def wrap(self, view: ft.View, can_go_back: bool) -> ft.View:
-        """Put the app's top screen inside the phone body."""
+    # ------------------------------------------------------------- the body
+    @property
+    def root(self) -> ft.View:
+        """The one View on the page: the phone body. Screens live inside it."""
+        if self._root is None:
+            self._root = self._body(self.screens, ft.Colors.SURFACE)
+        return self._root
+
+    def _body(self, content: ft.Control, bgcolor: Any, route: str = "/") -> ft.View:
         d = self.device
         screen = ft.Container(
-            content=ft.Column([self._status_bar(), self._as_pagelet(view, can_go_back, self.on_back),
-                               self._gesture_bar()], spacing=0, expand=True),
-            bgcolor=view.bgcolor or ft.Colors.SURFACE,
+            content=ft.Column([self._status_bar(), ft.Container(content, expand=True), self._gesture_bar()],
+                              spacing=0, expand=True),
+            bgcolor=bgcolor,
             border_radius=d.corner,
             clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
             width=d.width, height=d.height,
@@ -179,5 +198,84 @@ class Frame:
             border=ft.Border.all(1.5, "#3a3a44"),
             width=d.width + 2 * d.bezel, height=d.height + 2 * d.bezel,
         )
-        return ft.View(route=view.route, controls=[body], padding=0, bgcolor=ft.Colors.TRANSPARENT,
-                       spacing=0)
+        return ft.View(route=route, controls=[body], padding=0, bgcolor=ft.Colors.TRANSPARENT, spacing=0)
+
+    def wrap(self, view: ft.View, can_go_back: bool) -> ft.View:
+        """One screen inside its own phone body (for screenshots and tests)."""
+        return self._body(self._as_pagelet(view, can_go_back, self.on_back), view.bgcolor or ft.Colors.SURFACE,
+                          route=view.route or "/")
+
+    # ---------------------------------------------------------- navigation
+    def _layer(self, view: ft.View, index: int, offset: float) -> ft.Container:
+        self._serial += 1
+        return ft.Container(
+            key=f"screen-{self._serial}",   # lets Flutter match layers when one is added or removed
+            content=self._as_pagelet(view, index > 0, self.on_back),
+            bgcolor=view.bgcolor or ft.Colors.SURFACE,
+            left=0, top=0, right=0, bottom=0,
+            shadow=ft.BoxShadow(blur_radius=18, color="#40000000", offset=ft.Offset(-3, 0)) if index else None,
+            offset=ft.Offset(offset, 0),
+            animate_offset=ft.Animation(SLIDE_MS, ft.AnimationCurve.EASE_OUT_CUBIC),
+        )
+
+    def _later(self, seconds: float, fn: Callable[[], None]) -> None:
+        """Run ``fn`` and redraw after ``seconds`` (at once when there is no event loop, as in tests)."""
+        if not hasattr(self.page, "run_task"):
+            fn()
+            return
+
+        async def go() -> None:
+            await asyncio.sleep(seconds)
+            fn()
+            try:
+                self.page.update()
+            except Exception:
+                pass
+
+        try:
+            self.page.run_task(go)
+        except Exception:
+            fn()
+
+    def _drop(self, layer: ft.Container) -> None:
+        # by identity: flet controls compare equal when their fields are equal
+        self.screens.controls = [c for c in self.screens.controls if c is not layer]
+
+    def show(self, views: list[ft.View], dirty: set[int], animate: bool = True) -> None:
+        """Make the layers match the app's back stack, sliding the one screen that came or went."""
+        keep = 0
+        while keep < min(len(views), len(self.layers)) and self.layers[keep][0] is views[keep]:
+            keep += 1
+        for i in range(keep):  # screens that stay: redraw only those whose contents changed
+            view, layer = self.layers[i]
+            if id(view) in dirty:
+                layer.content = self._as_pagelet(view, i > 0, self.on_back)
+                layer.bgcolor = view.bgcolor or ft.Colors.SURFACE
+        gone, new = self.layers[keep:], views[keep:]
+        pushing = animate and keep > 0 and not gone and len(new) == 1
+        popping = animate and keep > 0 and len(gone) == 1 and not new
+        del self.layers[keep:]
+        if popping:
+            view, layer = gone[0]
+            layer.offset = ft.Offset(1, 0)
+            self.layers[-1][1].offset = ft.Offset(0, 0)
+            self._later(SLIDE_MS / 1000 + 0.05, lambda leaving=layer: self._drop(leaving))
+        else:
+            for _, layer in gone:
+                self._drop(layer)
+        for view in new:
+            index = len(self.layers)
+            layer = self._layer(view, index, 1 if pushing else 0)
+            self.layers.append((view, layer))
+            self.screens.controls = [*self.screens.controls, layer]
+        if pushing:
+            under, top = self.layers[-2][1], self.layers[-1][1]
+
+            def slide_in() -> None:
+                top.offset = ft.Offset(0, 0)
+                under.offset = ft.Offset(-PARALLAX, 0)
+
+            self._later(0.02, slide_in)  # let Flutter draw it off-screen first, then animate
+        else:
+            for i, (_, shown) in enumerate(self.layers):
+                shown.offset = ft.Offset(0 if i == len(self.layers) - 1 else -PARALLAX, 0)

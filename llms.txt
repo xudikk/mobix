@@ -10,7 +10,8 @@ Developed by Xudoyberdi Egamberdiyev (github.com/xudikk/mobix).
 pip install mobix
 mobix new myapp --id com.example.myapp        # templates: --template blank|notes|todo|crud|shop|chat
 cd myapp
-mobix runserver      # live preview window; reloads on save
+mobix runserver      # live phone-shaped preview window + admin website at http://127.0.0.1:8001/admin/; reloads on save
+mobix runserver --phone   # also on a real phone over Wi-Fi (QR code, opens in the phone's browser)
 mobix build apk      # APKs to install, in dist/
 mobix build aab      # bundle for Google Play
 mobix sign           # once: create the release upload key (user types the password)
@@ -88,7 +89,7 @@ Lookups: exact, ne, gt, gte, lt, lte, contains, icontains, startswith, in, isnul
 
 ## Accounts (mobix.auth), forms (mobix.forms), admin (mobix.admin)
 
-New projects have `INSTALLED_APPS = ["mobix.auth", "mobix.admin"]` and `*auth.urls, *admin.urls` in urlpatterns (routes: /login "login", /register "register", /account "account", /admin "admin", /admin/<model> "admin-list", /admin/<model>/add "admin-add", /admin/<model>/<pk> "admin-edit").
+New projects have `INSTALLED_APPS = ["mobix.auth", "mobix.admin"]` and `*auth.urls` in urlpatterns (routes: /login "login", /register "register", /account "account"). The admin is NOT a screen in the app: it is a website that `mobix runserver` / `mobix admin` serve at http://127.0.0.1:8001/admin/ for staff accounts (development database). Don't add admin routes to urls.py; register models with `admin.register(...)`. Apps that need management screens on the phone build normal screens with @auth.staff_required.
 
 ```python
 from mobix import Screen, Redirect, auth, forms, ui, admin
@@ -108,7 +109,7 @@ class ContactForm(forms.Form):   # CharField, TextField, EmailField, PasswordFie
 form = ContactForm(initial={...}); body=[*form.controls]; form.is_valid(); form.cleaned_data; form.errors
 NoteForm = forms.model_form(Note, fields=["title", "done"]); f = NoteForm(instance=note); f.is_valid() and f.save()
 
-admin.register(Note, list_display=["title", "done"], search_fields=["title"])
+admin.register(Note, list_display=["title", "done"], search_fields=["title"], list_filter=["done"])  # also: fields, exclude, readonly_fields, ordering, list_per_page
 return Redirect("login", next=request.url)   # from a view: open another screen instead
 ```
 Settings: LOGIN_ROUTE, LOGIN_REDIRECT, SESSION_DAYS, AUTH_ALLOW_REGISTER, PASSWORD_MIN_LENGTH.
@@ -143,7 +144,8 @@ Never block the UI thread with network calls; use request.background. Only https
 - `mobix new <name> [dir] [--id com.x.app] [--template blank|notes|todo|crud|shop|chat]`
 - `mobix templates`
 - `mobix startapp <name>`  (Django-style app package: <name>/models.py views.py urls.py; added to INSTALLED_APPS and urls via include("<name>.urls"); tables named <name>_<model>; inside an app use relative imports: `from .models import X`)
-- `mobix runserver [--device pixel7|iphone15|small|fold] [--no-frame] [--no-top] [--web] [--lan] [--port N]`
+- `mobix runserver [--phone [--no-window]] [--device pixel7|iphone15|small|fold] [--no-frame] [--no-top] [--web] [--port N] [--no-admin] [--admin-port N]`
+- `mobix admin [--port N]`  (only the admin website)
 - `mobix migrate`
 - `mobix build apk [--universal] [--debug-sign] [--arch ...] [-v]`  (per-CPU APKs in dist/, shrunk automatically)
 - `mobix build aab [--arch ...] [-v]`  (Google Play bundle; sign first with `mobix sign`)
@@ -154,7 +156,7 @@ Never block the UI thread with network calls; use request.background. Only https
 
 ## Look and feel
 
-Material 3 theme is applied automatically (rounded cards, filled rounded inputs, pill buttons). Prefer ui.Card(content=ui.ListTile(...)) for list items, Screen(tabs=[...]) for bottom navigation, Screen(fab=ui.FloatingActionButton(...)) for the main action, ui.LanguagePicker(request) for language. THEME_COLOR and THEME_MODE ("system"/"light"/"dark") in settings. Model fields that may stay empty in forms: blank=True.
+Navigation: request.navigate("name", **params) pushes a screen (slides in); request.back(refresh=True) returns and redraws the screen below in place; request.refresh() redraws the current screen in place (use it after changing data instead of navigating to the same screen again); Screen(tabs=...) tab switches replace the screen in place. Material 3 theme is applied automatically (rounded cards, filled rounded inputs, pill buttons). Prefer ui.Card(content=ui.ListTile(...)) for list items, Screen(tabs=[...]) for bottom navigation, Screen(fab=ui.FloatingActionButton(...)) for the main action, ui.LanguagePicker(request) for language. THEME_COLOR and THEME_MODE ("system"/"light"/"dark") in settings. Model fields that may stay empty in forms: blank=True.
 
 ## Rules for generated code
 

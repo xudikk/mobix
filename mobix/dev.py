@@ -79,7 +79,9 @@ def start_watcher(app: MobixApp, root: str) -> Reloader:
 
     class Handler(FileSystemEventHandler):
         def on_any_event(self, event):  # type: ignore[override]
-            if event.is_directory:
+            # Only real changes: reading a file (opened / closed without writing) must not reload,
+            # or every reload would trigger the next one.
+            if event.is_directory or event.event_type not in ("created", "modified", "moved", "deleted"):
                 return
             reloader.file_changed(getattr(event, "dest_path", "") or event.src_path)
 

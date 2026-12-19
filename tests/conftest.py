@@ -52,6 +52,8 @@ def project(tmp_path, monkeypatch):
         sys.modules.pop(name, None)
     settings.reload()
     db.registry.clear()
+    from mobix import admin
+    admin.site.clear()
     db.connection.use(":memory:")
     yield path
     for name in ("settings", "urls", "views", "models"):

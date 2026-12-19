@@ -17,7 +17,7 @@ The public API is small on purpose:
 * ``mobix.ui``        every Flutter widget (via Flet) plus a few helpers
 * ``mobix.forms``     forms with validation (and ModelForm)
 * ``mobix.auth``      users, login, sign up, ``login_required``
-* ``mobix.admin``     on-device admin for your models
+* ``mobix.admin``     admin website for your models (mobix runserver / mobix admin)
 * ``mobix.http``      HTTPS/JSON client for your API
 * ``mobix.storage``   persistent key-value storage
 * ``mobix.i18n``      translations (``_("text")``)
@@ -27,7 +27,7 @@ The public API is small on purpose:
 
 from __future__ import annotations
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 __author__ = "Xudoyberdi Egamberdiyev"
 
 from . import db, forms, ui

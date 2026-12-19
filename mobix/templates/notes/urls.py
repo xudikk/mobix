@@ -1,6 +1,6 @@
 """Every screen of the app, by URL. Open one with request.navigate("name")."""
 
-from mobix import admin, auth, path
+from mobix import auth, path
 
 import views
 
@@ -9,5 +9,4 @@ urlpatterns = [
     path("/notes/<int:pk>", views.note_detail, name="note-detail"),
     path("/about", views.about, name="about"),
     *auth.urls,    # /login, /register, /account
-    *admin.urls,   # /admin (staff only; create one with: mobix createsuperuser)
 ]

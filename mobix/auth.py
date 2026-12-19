@@ -274,9 +274,6 @@ def account_view(request: Any) -> Screen:
 
     rows = [ft.ListTile(leading=ft.Icon(ft.Icons.PERSON), title=ft.Text(user.username),
                         subtitle=ft.Text(user.email or _("No email")))]
-    if user.is_staff and "mobix.admin" in settings.INSTALLED_APPS:
-        rows.append(ft.ListTile(leading=ft.Icon(ft.Icons.ADMIN_PANEL_SETTINGS), title=ft.Text(_("Admin")),
-                                on_click=lambda e: request.navigate("/admin")))
     rows.append(ft.OutlinedButton(_("Log out"), icon=ft.Icons.LOGOUT, on_click=do_logout))
     return Screen(title=_("Account"), body=rows)
 

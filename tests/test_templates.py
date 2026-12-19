@@ -206,12 +206,19 @@ def test_phone_frame(make_project, fake_page, monkeypatch, device):
     assert body.border_radius == d.corner + d.bezel  # rounded phone, not a box
     pagelets = find(outer, ft.Pagelet)
     assert pagelets and pagelets[0].navigation_bar is not None
-    app.navigate("product", pk=1)  # deeper screen: still one view, with a back arrow
-    assert len(fake_page.views) == 1 and len(app.stack) == 2
-    bar = find(fake_page.views[0], ft.Pagelet)[0].appbar
+    root, home_layer = outer, app.frame.layers[0][1]
+    app.navigate("product", pk=1)  # deeper screen: same phone body, a second layer slides in on top
+    assert len(fake_page.views) == 1 and fake_page.views[0] is root and len(app.stack) == 2
+    assert app.frame.layers[0][1] is home_layer  # the screen below stays as it was
+    top = app.frame.layers[1][1]
+    assert top.offset.x == 0 and home_layer.offset.x < 0  # slid in; the one below moved left a little
+    bar = find(top, ft.Pagelet)[0].appbar
     assert bar.leading.icon == ft.Icons.ARROW_BACK
     bar.leading.on_click(None)
-    assert len(app.stack) == 1
+    assert len(app.stack) == 1 and fake_page.views[0] is root
+    assert len(app.frame.screens.controls) == 1 and app.frame.screens.controls[0] is home_layer and home_layer.offset.x == 0
+    app.refresh()  # data changed: redrawn in place, nothing closes or opens
+    assert fake_page.views[0] is root and app.frame.layers[0][1] is home_layer
     app.navigate("product", pk=1)
     app.frame._on_key(type("K", (), {"key": "Escape"})())  # Esc = Android back
     assert len(app.stack) == 1
@@ -231,3 +238,24 @@ def test_migrate_command_includes_apps(make_project, capsys):
     sys.modules.pop("blog", None)
     for m in ("blog.models", "blog.views", "blog.urls"):
         sys.modules.pop(m, None)
+
+
+def test_navigation_keeps_pages_alive(make_project, fake_page):
+    """Tabs, refresh and hot reload change a page in place; only a real push opens a new page."""
+    make_project("todo")
+    app = MobixApp(fake_page)
+    app.start()
+    home = fake_page.views[0]
+    app.refresh()
+    assert (len(fake_page.views) == 1 and fake_page.views[0] is home)                     # same page object: Flutter redraws, no transition
+    tabs = home.navigation_bar
+    tabs.selected_index = 1
+    tabs.on_change(type("E", (), {"control": tabs})())   # switch tab
+    assert (len(fake_page.views) == 1 and fake_page.views[0] is home) and len(app.stack) == 1
+    assert home.navigation_bar.selected_index == 1
+    app.rerender_all()                                   # what a hot reload does
+    assert (len(fake_page.views) == 1 and fake_page.views[0] is home)
+    app.navigate("/login")
+    assert fake_page.views[0] is home and len(fake_page.views) == 2
+    app.back()
+    assert (len(fake_page.views) == 1 and fake_page.views[0] is home)

@@ -63,6 +63,33 @@ def cmd_startapp(args: argparse.Namespace) -> int:
     return 0
 
 
+def lan_ip() -> str:
+    """This computer's address on the Wi-Fi (no packet is sent)."""
+    import socket
+
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def print_phone_help(url: str) -> None:
+    print(f"\n  \033[1m📱 On your phone\033[0m (same Wi-Fi as this computer) open:  \033[1;36m{url}\033[0m")
+    try:
+        import segno
+
+        segno.make(url, error="l").terminal(compact=True, border=2)
+    except Exception:  # no QR library: the address is enough
+        pass
+    print("     Scan it with the camera. Every save reloads the phone too.")
+    print("     In Chrome: ⋮ → Add to Home screen, and it opens full screen like an app.")
+    print("     Anyone on this Wi-Fi can open it while it runs: use it on your own network.\n")
+
+
 def cmd_runserver(args: argparse.Namespace) -> int:
     project = _enter_project(args.project)
     os.environ["MOBIX_DEV"] = "1"
@@ -71,17 +98,30 @@ def cmd_runserver(args: argparse.Namespace) -> int:
         os.environ["MOBIX_DEVICE"] = "none"
     elif args.device:
         os.environ["MOBIX_DEVICE"] = args.device
-    if args.web or args.lan:
+    phone = args.phone or args.lan
+    if phone:
+        os.environ["MOBIX_VIEW"] = "phone"
+        os.environ["MOBIX_HOST"] = "0.0.0.0"
+        os.environ["MOBIX_PORT"] = str(args.port or 8550)
+        os.environ["MOBIX_WINDOW"] = "0" if args.no_window else "1"
+    elif args.web:
         os.environ["MOBIX_VIEW"] = "web"
         os.environ["MOBIX_PORT"] = str(args.port or 8550)
-        if args.lan:
-            os.environ["MOBIX_HOST"] = "0.0.0.0"
     from .conf import settings
 
     print(BANNER.format(version=__version__))
-    where = (f"http://{'<this-computer-ip>' if args.lan else '127.0.0.1'}:{os.environ['MOBIX_PORT']}"
-             if args.web or args.lan else "a phone-sized window")
+    where = ("the browser" if args.web and not phone else
+             "your phone over Wi-Fi" + ("" if args.no_window else " and a phone-shaped window") if phone else
+             "a phone-shaped window")
     print(f"  Running {settings.APP_NAME} from {project} in {where}. Ctrl+C to stop.")
+    if phone:
+        print_phone_help(f"http://{lan_ip()}:{os.environ['MOBIX_PORT']}")
+    if not args.no_admin and "mobix.auth" in settings.INSTALLED_APPS and "mobix.admin" in settings.INSTALLED_APPS:
+        from .webadmin import start_in_background
+
+        url = start_in_background(port=args.admin_port or int(settings.ADMIN_PORT))
+        if url:
+            print(f"  Admin (in your browser): {url}")
     from .app import run
 
     run(dev=True)
@@ -162,7 +202,22 @@ def cmd_createsuperuser(args: argparse.Namespace) -> int:
         break
     user = auth.create_user(username, password, email, is_staff=True)
     print(f"  ✔ Staff account '{user.username}' created in the development database.")
-    print("    On a phone, sign up in the app and mark the account as staff from the admin.")
+    print(f"    Sign in to the admin in your browser: http://127.0.0.1:{settings.ADMIN_PORT}/admin/ (mobix runserver or mobix admin)")
+    return 0
+
+
+def cmd_admin(args: argparse.Namespace) -> int:
+    _enter_project(args.project)
+    from .conf import settings
+
+    if "mobix.auth" not in settings.INSTALLED_APPS or "mobix.admin" not in settings.INSTALLED_APPS:
+        print('  Add "mobix.auth" and "mobix.admin" to INSTALLED_APPS in settings.py first.')
+        return 1
+    _load_models()
+    from . import webadmin
+
+    print(BANNER.format(version=__version__))
+    webadmin.serve(port=args.port or int(settings.ADMIN_PORT))
     return 0
 
 
@@ -235,7 +290,12 @@ def make_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("runserver", help="live preview with hot reload")
     s.add_argument("--web", action="store_true", help="show in the browser instead of a window")
-    s.add_argument("--lan", action="store_true", help="serve on your Wi-Fi so a phone browser can open it")
+    s.add_argument("--phone", action="store_true",
+                   help="also run it on your phone over Wi-Fi (prints a QR code to scan)")
+    s.add_argument("--lan", action="store_true", help=argparse.SUPPRESS)  # old name of --phone
+    s.add_argument("--no-window", action="store_true", help="with --phone: phones only, no window here")
+    s.add_argument("--no-admin", action="store_true", help="don't start the browser admin")
+    s.add_argument("--admin-port", type=int, default=0, help="admin port (default: ADMIN_PORT, 8001)")
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--no-top", action="store_true", help="don't keep the preview window on top")
     s.add_argument("--device", choices=["pixel7", "iphone15", "small", "fold"],
@@ -274,6 +334,11 @@ def make_parser() -> argparse.ArgumentParser:
     s.add_argument("--email")
     s.add_argument("--project")
     s.set_defaults(func=cmd_createsuperuser)
+
+    s = sub.add_parser("admin", help="open the admin website for your data (in the browser)")
+    s.add_argument("--port", type=int, default=0, help="default: ADMIN_PORT in settings (8001)")
+    s.add_argument("--project")
+    s.set_defaults(func=cmd_admin)
 
     s = sub.add_parser("check", help="security and release checklist")
     s.add_argument("--project")
