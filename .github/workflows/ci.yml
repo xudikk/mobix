@@ -74,9 +74,15 @@ jobs:
           python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); [print(f'{i.compress_size:>10}  {i.filename}') for i in sorted(z.infolist(), key=lambda i: -i.compress_size)[:25]]" "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           df -h /
-      - name: Free build space before the AAB
+      - name: Free disk and memory before the AAB
         working-directory: demo
-        run: rm -rf build && df -h /
+        run: |
+          rm -rf build
+          pkill -f GradleDaemon || true
+          pkill -f KotlinCompileDaemon || true
+          sleep 3
+          df -h /
+          free -h
       - name: Build AAB (Google Play)
         working-directory: demo
         run: mobix build aab
