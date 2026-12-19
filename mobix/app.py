@@ -257,6 +257,8 @@ class MobixApp:
     def error_view(self, url: str, exc: BaseException, can_go_back: bool) -> ft.View:
         if isinstance(exc, Resolver404):
             title, detail = gettext("Screen not found"), str(exc)
+        elif isinstance(exc, db.DoesNotExist):   # like Django's Http404: the item was deleted or never existed
+            title, detail = gettext("Not found"), str(exc) if self.dev else gettext("This item no longer exists.")
         else:
             title = f"{type(exc).__name__}"
             detail = "".join(traceback.format_exception(exc)) if self.dev else gettext("Something went wrong.")

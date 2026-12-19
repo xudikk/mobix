@@ -64,11 +64,13 @@ def _glow() -> list[ft.BoxShadow] | None:
 # ------------------------------------------------------------------ surfaces
 def Surface(content: ft.Control | None = None, padding: Any = 16, on_click: Handler | None = None,
             radius: float | None = None, elevated: bool = True, glow: bool = False,
-            tint: str | None = None, **kw: Any) -> ft.Control:
+            tint: str | None = None, frosted: bool = False, **kw: Any) -> ft.Control:
     """The theme's card: rounded, with its border, shadow or frosted glass.
 
     ``on_click`` makes it pressable (it shrinks a little under the finger);
     ``glow=True`` gives it the accent's soft glow; ``tint="#hex"`` colours it lightly.
+    ``frosted=True`` blurs what is behind it (glass theme; use it on a few cards over
+    pictures, since every blur costs the phone's GPU some work).
     """
     th, t = _th(), _t()
     bg = theme.alpha(tint, 0.12) if tint else t.card
@@ -79,8 +81,8 @@ def Surface(content: ft.Control | None = None, padding: Any = 16, on_click: Hand
         border_radius=th.radius if radius is None else radius,
         border=ft.Border.all(1, t.card_border) if t.card_border else None,
         shadow=_glow() if glow else (_shadow() if elevated else None),
-        blur=ft.Blur(t.blur, t.blur) if t.blur else None,
-        clip_behavior=ft.ClipBehavior.ANTI_ALIAS if t.blur else None,
+        blur=ft.Blur(t.blur or 18, t.blur or 18) if frosted else None,
+        clip_behavior=ft.ClipBehavior.ANTI_ALIAS if frosted else None,
         **kw,
     )
     return Pressable(box, on_click) if on_click else box

@@ -84,7 +84,7 @@ def test_errors_show_on_screen(project, fake_page):
     view = fake_page.views[-1]
     assert view.appbar.title.value == "Screen not found"
     app.navigate("/notes/999")  # Note.DoesNotExist inside the view
-    assert fake_page.views[-1].appbar.title.value == "DoesNotExist"
+    assert fake_page.views[-1].appbar.title.value == "Not found"   # like Http404, with the details in dev
 
 
 def test_hot_reload_keeps_screen(project, fake_page):

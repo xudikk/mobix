@@ -51,7 +51,7 @@ def seed():
         ("Internet", -25, "Bills", 0), ("Coffee", -3.9, "Food", 0),
     ]
     with db.atomic():
-        Transaction.objects.bulk_create([Transaction(title=t, amount=a, category=c, date=now - n * day + dt.timedelta(
-            hours=i % 5)) for i, (t, a, c, n) in enumerate(sample)])
+        Transaction.objects.bulk_create([Transaction(title=t, amount=a, category=c, date=now - n * day - dt.timedelta(
+            hours=i % 5)) for i, (t, a, c, n) in enumerate(sample)])   # never in the future
         Budget.objects.bulk_create([Budget(category="Food", limit=300), Budget(category="Shopping", limit=150),
                                     Budget(category="Fun", limit=80), Budget(category="Transport", limit=60)])
