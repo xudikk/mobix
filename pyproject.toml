@@ -4,16 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mobix"
-version = "0.3.0"
+version = "0.3.1"
 description = "Build Android apps in Python, the Django way: routing, models, live preview window and one-command APK, rendered by Flutter."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 authors = [{ name = "Xudoyberdi Egamberdiyev" }]
+maintainers = [{ name = "Xudoyberdi Egamberdiyev" }]
 keywords = ["mobile", "android", "apk", "flutter", "django", "framework", "app"]
 classifiers = [
     "Development Status :: 3 - Alpha",
-    "Framework :: Flet",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
@@ -26,7 +26,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8"]
+test = ["pytest>=8", "trove-classifiers"]
 
 [project.scripts]
 mobix = "mobix.cli:main"

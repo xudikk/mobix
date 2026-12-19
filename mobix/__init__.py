@@ -1,5 +1,7 @@
 """Mobix: build Android apps in Python, the Django way.
 
+Developed by Xudoyberdi Egamberdiyev.
+
     pip install mobix
     mobix new notes
     cd notes
@@ -25,7 +27,8 @@ The public API is small on purpose:
 
 from __future__ import annotations
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
+__author__ = "Xudoyberdi Egamberdiyev"
 
 from . import db, forms, ui
 from .conf import settings

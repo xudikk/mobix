@@ -21,10 +21,13 @@ Releases are published by `.github/workflows/release.yml` with PyPI
 2. Commit to `main`, then tag and push the tag:
 
    ```bash
-   git tag v0.3.0
-   git push origin v0.3.0
+   git tag v0.3.1
+   git push origin v0.3.1
    ```
 
 3. The workflow checks that the tag matches the version, runs the tests,
    builds the wheel and sdist, checks them, installs the wheel in a clean
    environment, and publishes to PyPI.
+
+Or on GitHub: Releases → Draft a new release → tag `vX.Y.Z` on `main` → Publish release.
+A version number can be uploaded to PyPI only once, so every release needs a new version.

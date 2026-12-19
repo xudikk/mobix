@@ -7,9 +7,9 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __author__, __version__
 
-BANNER = "\033[1;35mMobix\033[0m {version} · Python apps on Flutter"
+BANNER = "\033[1;35mMobix\033[0m {version} · Python apps on Flutter · by " + __author__
 
 
 def _enter_project(path: str | None = None) -> Path:
@@ -188,7 +188,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 def make_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="mobix", description="Build Android apps in Python, the Django way.")
-    p.add_argument("--version", action="version", version=f"mobix {__version__}")
+    p.add_argument("--version", action="version", version=f"mobix {__version__} (by {__author__})")
     sub = p.add_subparsers(dest="command", required=True)
 
     s = sub.add_parser("new", help="create a new project")

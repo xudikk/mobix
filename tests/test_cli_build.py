@@ -58,7 +58,7 @@ def test_keystore_password_never_written(project, tmp_path, monkeypatch):
 
 def test_cli_entrypoint():
     out = subprocess.run([sys.executable, "-m", "mobix", "--version"], capture_output=True, text=True)
-    assert out.stdout.strip() == "mobix 0.3.0"
+    assert out.stdout.strip() == "mobix 0.3.1 (by Xudoyberdi Egamberdiyev)"
 
 
 def test_build_commands_are_separate():
@@ -77,3 +77,17 @@ def test_build_commands_are_separate():
     assert _abi_of(Path("app-arm64-v8a-release.apk")) == "arm64-v8a"
     assert _abi_of(Path("app-armeabi-v7a-release.apk")) == "armeabi-v7a"
     assert _abi_of(Path("app-release.apk")) == "universal"
+
+
+def test_package_metadata_is_valid_for_pypi():
+    import pathlib
+
+    trove = pytest.importorskip("trove_classifiers")
+    if sys.version_info < (3, 11):
+        pytest.skip("tomllib needs Python 3.11")
+    import tomllib
+
+    meta = tomllib.loads((pathlib.Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
+    bad = [c for c in meta["classifiers"] if c not in trove.classifiers]
+    assert not bad, f"PyPI rejects these classifiers: {bad}"
+    assert meta["authors"][0]["name"] == "Xudoyberdi Egamberdiyev"

@@ -1,6 +1,8 @@
 # Mobix
 
 **Build Android apps in Python, the Django way.**
+
+Developed by **Xudoyberdi Egamberdiyev**.
 Routing, models, a live phone preview and a one-command APK, out of the box. Flutter draws every pixel.
 
 ```bash
@@ -19,7 +21,7 @@ mobix build aab        # Google Play bundle: dist/notes-0.1.0.aab
 
 *Left: the app that `mobix new` generates, running in `mobix runserver`. Right: the same window a moment after `views.py` was edited and saved. No rebuild, no restart, same screen.*
 
-> **Status: alpha (0.3).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
+> **Status: alpha (0.3.1).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
 
 ---
 
@@ -328,5 +330,9 @@ git clone https://github.com/xudikk/mobix && cd mobix
 pip install -e ".[test]"
 pytest
 ```
+
+## Author
+
+Mobix is developed by **Xudoyberdi Egamberdiyev** ([@xudikk](https://github.com/xudikk)).
 
 MIT licensed.
