@@ -3,7 +3,14 @@
 Mobix renders with Flutter through Flet's widget set, so every Flet control is
 available here: ``ui.Text``, ``ui.Column``, ``ui.TextField``, ``ui.ListTile``,
 ``ui.Icons``, ``ui.Colors`` and so on. See https://flet.dev/docs/controls for
-the full list. A few Mobix helpers are added on top.
+the full list.
+
+On top of them Mobix adds components that follow the app's theme
+(mobix.theme): ``ui.Surface``, ``ui.ListItem``, ``ui.Carousel``, ``ui.Promo``,
+``ui.StatCard``, ``ui.LineChart``, ``ui.ProfileHeader``, ``ui.SettingsGroup``,
+``ui.Empty`` ... and motion: ``ui.Appear``, ``ui.Stagger``, ``ui.Pressable``,
+``ui.Skeleton``, ``ui.Deferred``, ``ui.Hero``. ``ui.icon("home")`` gives a
+Material icon in the theme's style.
 """
 
 from __future__ import annotations
@@ -13,9 +20,27 @@ from typing import Any
 import flet as _ft
 
 
+_MOTION = {"Appear", "Stagger", "Pressable", "Skeleton", "SkeletonList", "SkeletonCard", "Deferred", "Hero"}
+_CHARTS = {"LineChart", "BarChart", "Donut", "Sparkline"}
+_COMPONENTS = {"Surface", "Section", "Tag", "IconBadge", "Avatar", "Cover", "Heading", "Button", "SearchField",
+               "ChipBar", "ListItem", "StatCard", "Progress", "Promo", "Carousel", "HorizontalList", "Grid",
+               "Empty", "ProfileHeader", "SettingsItem", "SettingsGroup", "ThemeModeSwitch", "ThemePicker",
+               "gradient", "NavBar", "IconAction", "Header", "Stepper", "Rating", "Segmented",
+               "LanguageSwitch"}
+
+
 def __getattr__(name: str) -> Any:
-    # Every Flet control, looked up on first use. A star import would load all
-    # ~400 controls at start-up (hundreds of ms); this loads only what you use.
+    # Mobix components first, then every Flet control, looked up on first use. A star
+    # import would load all ~400 controls at start-up (hundreds of ms).
+    if name in _COMPONENTS:
+        from . import components
+        return getattr(components, name)
+    if name in _MOTION:
+        from . import motion
+        return getattr(motion, name)
+    if name in _CHARTS:
+        from . import charts
+        return getattr(charts, name)
     try:
         return getattr(_ft, name)
     except AttributeError:
@@ -23,7 +48,13 @@ def __getattr__(name: str) -> Any:
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(dir(_ft)))
+    return sorted(set(globals()) | set(dir(_ft)) | _MOTION | _CHARTS | _COMPONENTS)
+
+
+def icon(name: str, selected: bool = False) -> Any:
+    """A Material icon by name in the theme's style: ``ui.icon("home")``."""
+    from .theme import icon as _icon
+    return _icon(name, selected)
 
 
 def Title(text: str, **kw: Any) -> _ft.Text:
@@ -38,19 +69,6 @@ def Muted(text: str, **kw: Any) -> _ft.Text:
     kw.setdefault("size", 13)
     kw.setdefault("color", _ft.Colors.ON_SURFACE_VARIANT)
     return _ft.Text(text, **kw)
-
-
-def Empty(text: str, icon: Any = None) -> _ft.Container:
-    """Friendly placeholder for an empty list."""
-    return _ft.Container(
-        content=_ft.Column(
-            [_ft.Icon(icon or _ft.Icons.INBOX_OUTLINED, size=48, color=_ft.Colors.OUTLINE),
-             Muted(text, text_align=_ft.TextAlign.CENTER)],
-            horizontal_alignment=_ft.CrossAxisAlignment.CENTER,
-        ),
-        padding=40,
-        alignment=_ft.Alignment.CENTER,
-    )
 
 
 LANGUAGE_NAMES = {"en": "English", "uz": "O'zbekcha", "ru": "Русский"}

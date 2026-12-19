@@ -8,5 +8,7 @@ from mobix.urls import path
 from . import views
 
 urlpatterns = [
-    path("", views.chat, name="chat"),
+    path("", views.chats, name="chats"),
+    path("chat/<int:pk>/", views.chat, name="chat"),
+    path("settings/", views.chat_settings, name="settings"),
 ]

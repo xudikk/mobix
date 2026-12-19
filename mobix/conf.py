@@ -43,9 +43,14 @@ DEFAULTS: dict[str, Any] = {
     # Languages (mobix.i18n): translations in locale/<code>.json
     "LANGUAGE": "en",
     "LANGUAGES": ["en", "uz", "ru"],
-    # Look and feel
+    # Look and feel (mobix.theme)
+    "THEME": "clean",        # "clean", "material", "soft" or "glass"
     "THEME_COLOR": "indigo",
     "THEME_MODE": "system",  # "light", "dark" or "system"
+    "FONT": None,            # None = the theme's font; "Inter", "Manrope", "system" or a file in assets/fonts
+    "TRANSITION": None,      # None = the theme's; "slide", "fade", "zoom", "material" or "none"
+    "NAV_STYLE": None,       # None = the theme's; "pill" or "material"
+    "MOTION": True,          # entrance animations (ui.Appear, ui.Stagger)
     # Dev preview: a phone-shaped window ("pixel7", "iphone15", "small", "fold" or "none")
     "PREVIEW_DEVICE": "pixel7",
     "ADMIN_PORT": 8000,     # mobix runserver / mobix admin: http://127.0.0.1:8000/admin/

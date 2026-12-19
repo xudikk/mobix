@@ -6,5 +6,19 @@
   "Couldn't reach the server: {error}": "Не удалось связаться с сервером: {error}",
   "Chat": "Чат",
   "Clear chat": "Очистить чат",
-  "Say hello!": "Напишите привет!"
+  "Say hello!": "Напишите привет!",
+  "Chats": "Чаты",
+  "Settings": "Настройки",
+  "No messages yet": "Сообщений пока нет",
+  "Messages": "Сообщения",
+  "{n} online": "{n} в сети",
+  "Search chats": "Поиск чатов",
+  "No chats match your search.": "Нет чатов по запросу.",
+  "typing…": "печатает…",
+  "online": "в сети",
+  "All chats cleared": "Все чаты очищены",
+  "You": "Вы",
+  "Hey there! I'm using {app}.": "Привет! Я пользуюсь {app}.",
+  "Read receipts": "Отчёты о прочтении",
+  "Clear all chats": "Очистить все чаты"
 }

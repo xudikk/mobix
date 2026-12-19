@@ -59,6 +59,9 @@ def stage_project(project: Path, clean: bool = False) -> Path:
     between builds, so the second build only redoes what changed.
     ``clean=True`` (``mobix build apk --clean``) starts from nothing.
     """
+    from . import theme
+
+    theme.font_map(str(project / "assets"))   # the theme's fonts go into the APK with the other assets
     stage = project / "build" / "mobix-stage"
     if clean and stage.exists():
         shutil.rmtree(stage)
@@ -81,7 +84,8 @@ def stage_project(project: Path, clean: bool = False) -> Path:
             "import mobix\n\nmobix.run()\n", encoding="utf-8")
     runtime = Path(__file__).parent
     shutil.copytree(runtime, stage / "mobix",
-                    ignore=shutil.ignore_patterns("__pycache__", "templates", "*.pyc", "webadmin.py"))  # the admin website never ships
+                    ignore=shutil.ignore_patterns("__pycache__", "templates", "fonts", "*.pyc",
+                                                  "webadmin.py"))  # the admin website never ships; fonts go via assets/
     deps = [f"flet=={_flet_version()}", "certifi", *settings.REQUIREMENTS]  # certifi: HTTPS certificates on Android
     perms = "".join(f"{_toml_str(p)} = true\n" for p in settings.ANDROID_PERMISSIONS)
     org = ".".join(settings.APP_ID.split(".")[:-1]) or "com.example"

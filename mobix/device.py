@@ -235,6 +235,11 @@ class Frame:
         )
 
     @staticmethod
+    def _gradient(view: ft.View) -> Any:
+        deco = getattr(view, "decoration", None)
+        return getattr(deco, "gradient", None)
+
+    @staticmethod
     def _as_pagelet(view: ft.View, can_go_back: bool, back: Callable[..., Any]) -> ft.Pagelet:
         bar = view.appbar
         if isinstance(bar, ft.AppBar):
@@ -248,10 +253,11 @@ class Frame:
             appbar=bar,
             content=ft.Container(body, padding=view.padding if view.padding is not None else 16, expand=True),
             navigation_bar=view.navigation_bar,
+            bottom_appbar=view.bottom_appbar,
             floating_action_button=view.floating_action_button,
             drawer=view.drawer,
             end_drawer=view.end_drawer,
-            bgcolor=view.bgcolor,
+            bgcolor=ft.Colors.TRANSPARENT if Frame._gradient(view) is not None else view.bgcolor,
             expand=True,
         )
 
@@ -302,17 +308,43 @@ class Frame:
                           route=view.route or "/")
 
     # ---------------------------------------------------------- navigation
+    def restyle(self) -> None:
+        """The theme changed: the phone's own background follows it."""
+        if self._root is not None:
+            self._root = None
+            self.layers = []
+            self.screens.controls = []
+
     def _layer(self, view: ft.View, index: int, offset: float) -> ft.Container:
         self._serial += 1
         return ft.Container(
             key=f"screen-{self._serial}",   # lets Flutter match layers when one is added or removed
             content=self._as_pagelet(view, index > 0, self.on_back),
             bgcolor=view.bgcolor or ft.Colors.SURFACE,
+            gradient=self._gradient(view),
             left=0, top=0, right=0, bottom=0,
             shadow=ft.BoxShadow(blur_radius=18, color="#40000000", offset=ft.Offset(-3, 0)) if index else None,
             offset=ft.Offset(offset, 0),
             animate_offset=ft.Animation(SLIDE_MS, ft.AnimationCurve.EASE_OUT_CUBIC),
+            animate_opacity=ft.Animation(SLIDE_MS, ft.AnimationCurve.EASE_OUT),
+            animate_scale=ft.Animation(SLIDE_MS + 40, ft.AnimationCurve.EASE_OUT_CUBIC),
         )
+
+    @staticmethod
+    def _hidden(layer: ft.Container, transition: str) -> None:
+        """Where a screen starts before it comes in (and goes when it leaves)."""
+        if transition == "fade":
+            layer.offset, layer.opacity, layer.scale = ft.Offset(0, 0.03), 0, 1
+        elif transition == "zoom":
+            layer.offset, layer.opacity, layer.scale = ft.Offset(0, 0), 0, 0.9
+        else:  # slide, material
+            layer.offset, layer.opacity, layer.scale = ft.Offset(1, 0), 1, 1
+
+    @staticmethod
+    def _shown(layer: ft.Container, top: bool, transition: str) -> None:
+        layer.opacity, layer.scale = 1, 1
+        under = transition in ("slide", "material")
+        layer.offset = ft.Offset(0 if top or not under else -PARALLAX, 0)
 
     def _later(self, seconds: float, fn: Callable[[], None]) -> None:
         """Run ``fn`` and redraw after ``seconds`` (at once when there is no event loop, as in tests)."""
@@ -337,8 +369,14 @@ class Frame:
         # by identity: flet controls compare equal when their fields are equal
         self.screens.controls = [c for c in self.screens.controls if c is not layer]
 
-    def show(self, views: list[ft.View], dirty: set[int], animate: bool = True) -> None:
-        """Make the layers match the app's back stack, sliding the one screen that came or went."""
+    def show(self, views: list[ft.View], dirty: set[int], animate: bool = True, transition: str = "slide") -> None:
+        """Make the layers match the app's back stack, animating the one screen that came or went.
+
+        ``transition`` (from the theme): "slide" and "material" slide in from the
+        right, "fade" fades and rises, "zoom" grows into place, "none" just swaps.
+        """
+        if transition == "none":
+            animate = False
         keep = 0
         while keep < min(len(views), len(self.layers)) and self.layers[keep][0] is views[keep]:
             keep += 1
@@ -347,31 +385,34 @@ class Frame:
             if id(view) in dirty:
                 layer.content = self._as_pagelet(view, i > 0, self.on_back)
                 layer.bgcolor = view.bgcolor or ft.Colors.SURFACE
+                layer.gradient = self._gradient(view)
         gone, new = self.layers[keep:], views[keep:]
         pushing = animate and keep > 0 and not gone and len(new) == 1
         popping = animate and keep > 0 and len(gone) == 1 and not new
         del self.layers[keep:]
         if popping:
             view, layer = gone[0]
-            layer.offset = ft.Offset(1, 0)
-            self.layers[-1][1].offset = ft.Offset(0, 0)
+            self._hidden(layer, transition)
+            self._shown(self.layers[-1][1], True, transition)
             self._later(SLIDE_MS / 1000 + 0.05, lambda leaving=layer: self._drop(leaving))
         else:
             for _, layer in gone:
                 self._drop(layer)
         for view in new:
             index = len(self.layers)
-            layer = self._layer(view, index, 1 if pushing else 0)
+            layer = self._layer(view, index, 0)
+            if pushing:
+                self._hidden(layer, transition)
             self.layers.append((view, layer))
             self.screens.controls = [*self.screens.controls, layer]
         if pushing:
             under, top = self.layers[-2][1], self.layers[-1][1]
 
-            def slide_in() -> None:
-                top.offset = ft.Offset(0, 0)
-                under.offset = ft.Offset(-PARALLAX, 0)
+            def come_in() -> None:
+                self._shown(top, True, transition)
+                self._shown(under, False, transition)
 
-            self._later(0.02, slide_in)  # let Flutter draw it off-screen first, then animate
+            self._later(0.02, come_in)  # let Flutter draw it in its start place first, then animate
         else:
             for i, (_, shown) in enumerate(self.layers):
-                shown.offset = ft.Offset(0 if i == len(self.layers) - 1 else -PARALLAX, 0)
+                self._shown(shown, i == len(self.layers) - 1, transition)

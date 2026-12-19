@@ -74,9 +74,13 @@ LANGUAGES = [
 
 
 # Look and feel
+# One line changes the whole app: colours, font, corners, navigation bar, transitions.
 
-THEME_COLOR = "indigo"          # any Material color name or hex, e.g. "#0ea5e9"
-THEME_MODE = "system"           # "light", "dark" or "system"
+THEME = "{{theme}}"              # "clean", "material", "soft" or "glass"
+THEME_COLOR = "{{theme_color}}"         # indigo, violet, blue, sky, teal, emerald, amber, orange, rose, pink, slate or "#hex"
+THEME_MODE = "system"           # "light", "dark" or "system" (users can switch in the app)
+# FONT = "Inter"                # or "Manrope", "system", or your own file in assets/fonts
+# TRANSITION = "slide"          # how screens open: "slide", "fade", "zoom", "material" or "none"
 
 
 # Development

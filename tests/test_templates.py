@@ -91,32 +91,45 @@ def test_crud(make_project, fake_page):
     assert "Ali Valiyev" not in texts(fake_page.views[-1])
 
 
+def tap(view, label):
+    """Press the Pressable (ui.Button, ui.ListItem...) that shows ``label``."""
+    for g in find(view, ft.GestureDetector):
+        if g.on_tap and label in texts(g):
+            g.on_tap(None)
+            return
+    raise AssertionError(f"nothing to tap with {label!r} in {texts(view)}")
+
+
 def test_shop(make_project, fake_page):
     make_project("shop")
     app = MobixApp(fake_page, dev=True)
     app.start()
     from shop import models
 
-    assert models.Product.objects.count() == 6  # seeded on first start
+    assert models.Product.objects.count() == 8  # seeded on first start
     assert models.Product._meta.table == "shop_product"   # app tables are named after the app, like Django
-    buy = [b for b in find(fake_page.views[-1], ft.IconButton) if b.icon == ft.Icons.ADD_SHOPPING_CART]
-    buy[0].on_click(None)
-    buy[0].on_click(None)
+    adds = [g for g in find(fake_page.views[-1], ft.GestureDetector)
+            if find(g, ft.Icon) and find(g, ft.Icon)[0].icon == ft.Icons.ADD_ROUNDED]
+    adds[0].on_tap(None)
+    adds[0].on_tap(None)
     assert models.CartItem.objects.first().quantity == 2
     app.navigate("cart", replace=True)
     cart = fake_page.views[-1]
-    assert any(t.startswith("Total: $") for t in texts(cart))
-    find(cart, ft.FilledButton)[0].on_click(None)  # checkout without an account -> login
+    assert "Total" in texts(cart) and "$598" in texts(cart)
+    tap(cart, "Checkout")  # without an account -> login
     assert fake_page.views[-1].appbar.title.value == "Log in"
     from mobix import auth
 
     app.user = auth.create_user("buyer", "tea-garden-42")
     app.navigate("cart", replace=True)
-    find(fake_page.views[-1], ft.FilledButton)[0].on_click(None)
+    tap(fake_page.views[-1], "Checkout")
     order = models.Order.objects.first()
     assert order.user_id == app.user.pk and order.items[0]["quantity"] == 2
     assert models.CartItem.objects.count() == 0
     assert fake_page.views[-1].route.startswith("/orders")
+    app.navigate("product", pk=3)
+    tap(fake_page.views[-1], "Add to cart")
+    assert models.CartItem.objects.get(product=3).quantity == 1
 
 
 def test_chat(make_project, fake_page):
@@ -127,12 +140,15 @@ def test_chat(make_project, fake_page):
     from chat import models, views
 
     views.time.sleep = lambda s: None  # no waiting in tests
+    assert "Mobix Bot" in texts(fake_page.views[-1])          # the chats list, seeded
+    app.navigate("chat", pk=1)                                 # the demo bot's chat
     field = find(fake_page.views[-1], ft.TextField)[0]
     field.value = "salom"
     field.on_submit(None)  # FakePage runs background work inline
-    msgs = list(models.Message.objects.all())
-    assert [m.mine for m in msgs] == [True, False]
-    assert msgs[1].text == "Hello! How can I help?"
+    msgs = list(models.Message.objects.filter(contact=1))
+    assert [m.mine for m in msgs] == [False, True, False]
+    assert msgs[-1].text == "Hello! How can I help?"
+    assert "typing" not in fake_page.views[-1].route          # the typing dots are gone again
 
 
 def test_startapp(make_project, fake_page, capsys):
@@ -199,7 +215,7 @@ def test_phone_frame(make_project, fake_page, monkeypatch, device):
     body = app.frame._scaler.content
     assert body.border_radius == d.corner + d.bezel  # rounded phone, not a box
     pagelets = find(outer, ft.Pagelet)
-    assert pagelets and pagelets[0].navigation_bar is not None
+    assert pagelets and (pagelets[0].navigation_bar or pagelets[0].bottom_appbar) is not None
     root, home_layer = outer, app.frame.layers[0][1]
     app.navigate("product", pk=1)  # deeper screen: same phone body, a second layer slides in on top
     assert len(fake_page.views) == 1 and fake_page.views[0] is root and len(app.stack) == 2
@@ -242,11 +258,10 @@ def test_navigation_keeps_pages_alive(make_project, fake_page):
     home = fake_page.views[0]
     app.refresh()
     assert (len(fake_page.views) == 1 and fake_page.views[0] is home)                     # same page object: Flutter redraws, no transition
-    tabs = home.navigation_bar
-    tabs.selected_index = 1
-    tabs.on_change(type("E", (), {"control": tabs})())   # switch tab
+    tabs = home.bottom_appbar.content                    # Mobix's pill bar (theme "clean")
+    tabs._tap(1)                                         # switch tab
     assert (len(fake_page.views) == 1 and fake_page.views[0] is home) and len(app.stack) == 1
-    assert home.navigation_bar.selected_index == 1
+    assert home.bottom_appbar.content is tabs and tabs.selected == 1   # the same bar: the pill slides
     app.rerender_all()                                   # what a hot reload does
     assert (len(fake_page.views) == 1 and fake_page.views[0] is home)
     app.navigate("/login")

@@ -13,9 +13,10 @@ if TYPE_CHECKING:
 
 @dataclass
 class Tab:
-    """One item of a bottom navigation bar: Tab("Notes", "/", ui.Icons.LIST).
+    """One item of a bottom navigation bar: Tab("Notes", "/", "list") or Tab("Notes", "/", ui.Icons.LIST).
 
-    The label is passed through the translations when the bar is drawn.
+    An icon given by name follows the theme's icon style and fills in when the
+    tab is active. The label is passed through the translations when the bar is drawn.
     """
 
     label: str
@@ -34,6 +35,7 @@ class Screen:
 
     title: str = ""
     body: list[Any] = field(default_factory=list)
+    subtitle: str = ""
     actions: list[Any] = field(default_factory=list)
     fab: Any = None
     navigation_bar: Any = None
@@ -42,15 +44,31 @@ class Screen:
     padding: int = 16
     appbar: bool = True
     tabs: list[Tab] = field(default_factory=list)
+    background: Any = None      # a colour; None = the theme's background
+    spacing: int = 12           # space between the body's controls
 
     def to_view(self, route: str, can_go_back: bool) -> ft.View:
+        from . import theme
+
         bar = None
         if self.appbar:
+            title: Any = ft.Text(self.title)
+            if self.subtitle:
+                t = theme.tokens()
+                title = ft.Column([ft.Text(self.title),
+                                   ft.Text(self.subtitle, size=13, weight=ft.FontWeight.W_500,
+                                           color=t.muted or ft.Colors.ON_SURFACE_VARIANT)], spacing=0, tight=True)
+            actions = list(self.actions)
             bar = ft.AppBar(
-                title=ft.Text(self.title),
-                actions=list(self.actions),
+                title=title,
+                actions=actions,
+                actions_padding=ft.Padding.only(right=8) if actions else None,
                 automatically_imply_leading=can_go_back,
+                toolbar_height=72 if self.subtitle else None,
             )
+        bgcolor, decoration = theme.background()
+        if self.background is not None:
+            bgcolor, decoration = self.background, None
         return ft.View(
             route=route,
             controls=list(self.body),
@@ -60,6 +78,9 @@ class Screen:
             drawer=self.drawer,
             scroll=ft.ScrollMode.AUTO if self.scroll else None,
             padding=self.padding,
+            spacing=self.spacing,
+            bgcolor=bgcolor,
+            decoration=decoration,
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,  # inputs use the full width
         )
 
@@ -106,8 +127,24 @@ class Request:
         """Go to the previous screen; ``refresh=True`` redraws it (data changed)."""
         self.app.back(refresh=refresh)
 
-    def refresh(self) -> None:
-        """Run this view again and redraw it (after you changed data)."""
+    def refresh(self, **query: Any) -> None:
+        """Run this view again and redraw it (after you changed data).
+
+        Keyword arguments change the screen's query string first, so a view can
+        keep small state in its URL: ``request.refresh(tab="done")`` then
+        ``request.query.get("tab")``. Pass ``None`` or "" to remove a key.
+        """
+        if query:
+            from urllib.parse import urlencode
+
+            q = dict(self.query)
+            for key, value in query.items():
+                if value is None or value == "":
+                    q.pop(key, None)
+                else:
+                    q[key] = str(value)
+            self.query = q
+            self.url = self.url.split("?")[0] + ("?" + urlencode(q) if q else "")
         self.app.refresh(self)
 
     def reverse(self, name: str, **params: Any) -> str:

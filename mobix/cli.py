@@ -30,13 +30,17 @@ def _enter_project(path: str | None = None) -> Path:
 def cmd_new(args: argparse.Namespace) -> int:
     from .scaffold import TEMPLATES, create_project
 
-    target = create_project(args.name, directory=args.directory, app_id=args.app_id, template=args.template)
+    target = create_project(args.name, directory=args.directory, app_id=args.app_id, template=args.template,
+                            theme=args.theme, color=args.color)
     rel = os.path.relpath(target)
     from .scaffold import settings_module
 
     pkg = settings_module(target).split(".")[0]
     apps = sorted(p.name for p in target.iterdir() if (p / "apps.py").exists())
-    print(f"  ✔ Created {args.name} in {rel} (template: {args.template})")
+    from .scaffold import TEMPLATE_STYLE
+
+    look = args.theme or TEMPLATE_STYLE.get(args.template, ("clean",))[0]
+    print(f"  ✔ Created {args.name} in {rel} (template: {args.template}, theme: {look})")
     print(f"    {pkg}/settings.py, {pkg}/urls.py, manage.py and the app{'s' if len(apps) > 1 else ''} {', '.join(apps)}\n")
     print(f"    cd {rel}")
     print("    python manage.py runserver         # phone preview + admin (or: mobix runserver)")
@@ -53,7 +57,8 @@ def cmd_templates(args: argparse.Namespace) -> int:
 
     for name, text in TEMPLATES.items():
         mark = " (default)" if name == DEFAULT_TEMPLATE else ""
-        print(f"  {name:<7}{text}{mark}")
+        print(f"  {name:<8}{text}{mark}")
+    print("\n  Themes (mobix new <name> --theme <name>, or THEME in settings.py): clean, material, soft, glass")
     return 0
 
 
@@ -347,8 +352,12 @@ def make_parser() -> argparse.ArgumentParser:
     s.add_argument("directory", nargs="?", help="folder to create (default: the name)")
     s.add_argument("--id", dest="app_id", help="Android package name, e.g. com.mycompany.notes")
     s.add_argument("-t", "--template", default="blank",
-                   choices=["blank", "notes", "todo", "crud", "shop", "chat"],
+                   choices=["blank", "shop", "chat", "finance", "news", "notes", "todo", "crud"],
                    help="starting point (default: blank); see 'mobix templates'")
+    s.add_argument("--theme", choices=["clean", "material", "soft", "glass"],
+                   help="look of the app (default: the template's); THEME in settings.py")
+    s.add_argument("--color", help="accent colour: indigo, violet, blue, sky, teal, emerald, amber, orange, rose, "
+                                   "pink, slate... or a hex like #0ea5e9")
     s.set_defaults(func=cmd_new)
 
     s = sub.add_parser("templates", help="list project templates for 'mobix new --template'")

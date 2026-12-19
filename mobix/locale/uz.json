@@ -80,5 +80,20 @@
   "Dark mode": "Tungi rejim",
   "Welcome, {name}": "Xush kelibsiz, {name}",
   "it edits this project's development database": "bu loyihaning ishlab chiqish bazasini tahrirlaydi",
-  "rows": "ta yozuv"
+  "rows": "ta yozuv",
+  "Light": "Yorug'",
+  "Dark": "Tungi",
+  "Auto": "Avto",
+  "Appearance": "Ko'rinish",
+  "Settings": "Sozlamalar",
+  "Profile": "Profil",
+  "Home": "Bosh sahifa",
+  "Coming soon": "Tez orada",
+  "See all": "Hammasi",
+  "Nothing found": "Hech narsa topilmadi",
+  "Notifications": "Bildirishnomalar",
+  "Today": "Bugun",
+  "Guest": "Mehmon",
+  "About": "Ilova haqida",
+  "Version": "Versiya"
 }

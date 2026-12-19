@@ -6,5 +6,19 @@
   "Couldn't reach the server: {error}": "Serverga ulanib bo'lmadi: {error}",
   "Chat": "Chat",
   "Clear chat": "Chatni tozalash",
-  "Say hello!": "Salom deb yozing!"
+  "Say hello!": "Salom deb yozing!",
+  "Chats": "Chatlar",
+  "Settings": "Sozlamalar",
+  "No messages yet": "Hali xabar yo'q",
+  "Messages": "Xabarlar",
+  "{n} online": "{n} kishi onlayn",
+  "Search chats": "Chatlarni qidirish",
+  "No chats match your search.": "Qidiruvga mos chat yo'q.",
+  "typing…": "yozmoqda…",
+  "online": "onlayn",
+  "All chats cleared": "Barcha chatlar tozalandi",
+  "You": "Siz",
+  "Hey there! I'm using {app}.": "Salom! Men {app} dan foydalanaman.",
+  "Read receipts": "O'qilganlik belgisi",
+  "Clear all chats": "Barcha chatlarni tozalash"
 }

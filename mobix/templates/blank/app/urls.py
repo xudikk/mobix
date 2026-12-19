@@ -9,5 +9,6 @@ from . import views
 
 urlpatterns = [
     path("", views.home, name="home"),
+    path("profile/", views.profile, name="profile"),
     path("settings/", views.app_settings, name="settings"),
 ]

@@ -11,7 +11,7 @@ from typing import Any
 
 import flet as ft
 
-from . import db
+from . import db, motion, theme
 from .conf import settings
 from .i18n import gettext
 from .screens import Redirect, Request, Screen
@@ -46,6 +46,7 @@ class MobixApp:
         self.user: Any = None
         self.frame: Any = None
         self._dirty: set[int] = set()   # ids of views whose contents changed since the last draw
+        self._navs: dict[tuple, Any] = {}   # bottom bars kept between tab switches, so they animate
         self.load_project()
         self.setup_page()
 
@@ -82,10 +83,8 @@ class MobixApp:
     def setup_page(self) -> None:
         p = self.page
         p.title = settings.APP_NAME
-        p.theme_mode = {"light": ft.ThemeMode.LIGHT, "dark": ft.ThemeMode.DARK}.get(
-            str(settings.THEME_MODE).lower(), ft.ThemeMode.SYSTEM)
         p.on_view_pop = self._on_view_pop
-        p.theme, p.dark_theme = material_theme(settings.THEME_COLOR, False), material_theme(settings.THEME_COLOR, True)
+        self.setup_theme()
         if self.dev and p.window is not None and not getattr(p, "web", False):
             p.title = f"{settings.APP_NAME} · Mobix live"
             p.window.always_on_top = os.environ.get("MOBIX_ON_TOP", "1") == "1"
@@ -104,8 +103,32 @@ class MobixApp:
                 p.window.height = settings.PREVIEW_HEIGHT
                 p.window.resizable = True
 
+    def setup_theme(self) -> None:
+        """Apply mobix.theme (THEME, THEME_COLOR, THEME_MODE, FONT) to the page."""
+        p = self.page
+        theme.bind(p)
+        self._navs.clear()
+        p.theme_mode = theme.flet_mode()
+        p.theme, p.dark_theme = theme.flet_theme(False), theme.flet_theme(True)
+        fonts = theme.font_map(os.path.join(_project_dir(), "assets"))
+        if fonts:
+            p.fonts = fonts
+        p.on_platform_brightness_change = self._brightness_changed
+
+    def apply_theme(self) -> None:
+        """Redraw the whole app after the theme or light/dark mode changed (ui.ThemeModeSwitch)."""
+        self.setup_theme()
+        if self.frame is not None:
+            self.frame.restyle()
+        self.rerender_all()
+
+    def _brightness_changed(self, e: Any = None) -> None:
+        if theme.mode() == "system":   # the phone switched light/dark: our own colours follow
+            self.apply_theme()
+
     def start(self) -> None:
-        self.navigate(settings.INITIAL_ROUTE, replace=True)
+        # MOBIX_START_ROUTE opens another screen first (handy for screenshots and while you design one)
+        self.navigate(os.environ.get("MOBIX_START_ROUTE") or settings.INITIAL_ROUTE, replace=True)
 
     # ------------------------------------------------------------- rendering
     def build(self, url: str, can_go_back: bool | None = None) -> tuple[Request, ft.View]:
@@ -126,9 +149,19 @@ class MobixApp:
             return request, self.error_view(url, exc, can_go_back)
 
     def _to_view(self, result: Any, url: str, can_go_back: bool) -> ft.View:
+        pill = None
         if isinstance(result, Screen) and result.tabs and result.navigation_bar is None:
-            result.navigation_bar = self._tab_bar(result.tabs, url)
+            if theme.current().nav_style == "pill":
+                pill = self._pill_bar(result.tabs, url)
+            else:
+                result.navigation_bar = self._tab_bar(result.tabs, url)
             can_go_back = can_go_back and not any(t.route == url.split("?")[0] for t in result.tabs)
+        if isinstance(result, Screen) and pill is not None:
+            view = result.to_view(url, can_go_back)
+            view.bottom_appbar = ft.BottomAppBar(content=pill, bgcolor=ft.Colors.TRANSPARENT, elevation=0,
+                                                 padding=0, height=pill.total_height,
+                                                 shadow_color=ft.Colors.TRANSPARENT)
+            return view
         if isinstance(result, ft.View):
             result.route = result.route or url
             return result
@@ -140,26 +173,58 @@ class MobixApp:
             return Screen(body=[result], appbar=False).to_view(url, can_go_back)
         raise TypeError(f"A view must return a Screen, a list of controls or a control, not {type(result).__name__}")
 
-    def _tab_bar(self, tabs: list[Any], url: str) -> ft.NavigationBar:
-        from .i18n import gettext  # labels are translated when drawn, so a language switch shows at once
-
+    @staticmethod
+    def _selected_tab(tabs: list[Any], url: str) -> int:
         here = url.split("?")[0]
         selected = 0
         for i, tab in enumerate(tabs):
             if here == tab.route or (tab.route != "/" and here.startswith(tab.route.rstrip("/") + "/")):
                 selected = i
+        return selected
+
+    def _nav_key(self, tabs: list[Any], kind: str) -> tuple:
+        # one bar per stack depth: a pushed screen with tabs must not share the bar below it
+        return (kind, len(self.stack), tuple((t.label, t.route) for t in tabs))
+
+    def _pill_bar(self, tabs: list[Any], url: str) -> Any:
+        from .components import NavBar
+
+        selected = self._selected_tab(tabs, url)
+        key = self._nav_key(tabs, "pill")
+        bar = self._navs.get(key)
+        if bar is None:
+            bar = NavBar(tabs, selected, on_select=lambda i: self.navigate(tabs[i].route, replace=True))
+            self._navs[key] = bar
+        else:
+            bar.select(selected)
+        return bar
+
+    def _tab_bar(self, tabs: list[Any], url: str) -> ft.NavigationBar:
+        from .i18n import gettext  # labels are translated when drawn, so a language switch shows at once
+
+        selected = self._selected_tab(tabs, url)
+        key = self._nav_key(tabs, "material")
+        bar = self._navs.get(key)
 
         def change(e: Any) -> None:
             index = e.control.selected_index
-            if index != selected:
+            if index != self._selected_tab(tabs, self.stack[-1][0].url if self.stack else "/"):
                 self.navigate(tabs[index].route, replace=True)
 
-        return ft.NavigationBar(
-            selected_index=selected,
-            on_change=change,
-            destinations=[ft.NavigationBarDestination(label=gettext(t.label), icon=t.icon or ft.Icons.CIRCLE_OUTLINED,
-                                                      selected_icon=t.selected_icon) for t in tabs],
-        )
+        from .components import _icon  # Tab icons may be names ("home") or ui.Icons members
+
+        destinations = [ft.NavigationBarDestination(
+            label=gettext(t.label), icon=_icon(t.icon) or ft.Icons.CIRCLE_OUTLINED,
+            selected_icon=_icon(t.selected_icon or t.icon, True) if (t.selected_icon or isinstance(t.icon, str))
+            else None) for t in tabs]
+        if bar is None:
+            bar = ft.NavigationBar(selected_index=selected, on_change=change, destinations=destinations)
+            self._navs[key] = bar
+        else:  # same bar, new index: Flutter slides the indicator
+            bar.selected_index = selected
+            for d, new in zip(bar.destinations, destinations):
+                d.label = new.label
+        return bar
 
     def background(self, work: Any, then: Any = None, error: Any = None) -> None:
         def runner() -> None:
@@ -230,17 +295,19 @@ class MobixApp:
             if len(self.page.views) != 1 or self.page.views[0] is not root:
                 self.page.views.clear()
                 self.page.views.append(root)
-            self.frame.show(views, self._dirty, animate)
+            self.frame.show(views, self._dirty, animate, theme.current().transition)
         elif len(self.page.views) != len(views) or any(a is not b for a, b in zip(self.page.views, views)):
             self.page.views.clear()
             self.page.views.extend(views)
         self._dirty.clear()
         self.page.update()
+        motion.flush(self.page)
 
     # ------------------------------------------------------------ navigation
     def navigate(self, target: str, replace: bool = False, **params: Any) -> None:
         """Open a screen. ``replace=True`` swaps the whole stack (tabs, after login) without a page transition."""
         url = self.router.to_url(target, **params) if not target.startswith("/") or params else target
+        motion.set_enabled(True)   # a screen that opens plays its entrance animations
         if replace and self.stack:
             del self.stack[1:]
             self._put(0, self.build(url, can_go_back=False))
@@ -263,19 +330,30 @@ class MobixApp:
         """Redraw one screen (or the top one) in place, keeping the back stack and the page itself."""
         if not self.stack:
             return
-        index = len(self.stack) - 1
+        index, found = len(self.stack) - 1, False
         for i, (req, _) in enumerate(self.stack):
             if req is request:
-                index = i
-        self._put(index, self.build(self.stack[index][0].url, can_go_back=index > 0))
+                index, found = i, True
+        url = self.stack[index][0].url
+        if request is not None and (found or request.url.split("?")[0] == url.split("?")[0]):
+            url = request.url   # an older request of the same screen (a background callback) may carry a new query
+        motion.set_enabled(False)  # redrawn in place: no entrance animations again
+        try:
+            self._put(index, self.build(url, can_go_back=index > 0))
+        finally:
+            motion.set_enabled(True)
         self.sync()
 
     def rerender_all(self) -> None:
         """Redraw every open screen in place (hot reload): no page is closed or opened again."""
         urls = [req.url for req, _ in self.stack] or [settings.INITIAL_ROUTE]
         del self.stack[len(urls):]
-        for i, url in enumerate(urls):
-            self._put(i, self.build(url, can_go_back=i > 0))
+        motion.set_enabled(False)
+        try:
+            for i, url in enumerate(urls):
+                self._put(i, self.build(url, can_go_back=i > 0))
+        finally:
+            motion.set_enabled(True)
         self.sync(animate=False)
 
     def toast(self, message: str) -> None:
@@ -315,27 +393,8 @@ class MobixApp:
 
 
 def material_theme(seed: str, dark: bool) -> ft.Theme:
-    """Mobix's default look: Material 3, rounded corners everywhere, filled inputs."""
-    rounded = lambda r: ft.RoundedRectangleBorder(radius=r)  # noqa: E731
-    return ft.Theme(
-        color_scheme_seed=seed,
-        use_material3=True,
-        appbar_theme=ft.AppBarTheme(center_title=False, elevation=0, title_spacing=16),
-        card_theme=ft.CardTheme(shape=rounded(20), elevation=0.5, margin=ft.Margin.symmetric(vertical=4)),
-        list_tile_theme=ft.ListTileTheme(shape=rounded(16)),
-        input_decoration_theme=ft.InputDecorationTheme(
-            filled=True,
-            border=ft.OutlineInputBorder(border_radius=ft.BorderRadius.all(16),
-                                         side=ft.BorderSide(width=0, color=ft.Colors.TRANSPARENT)),
-            content_padding=ft.Padding.symmetric(horizontal=16, vertical=14),
-        ),
-        floating_action_button_theme=ft.FloatingActionButtonTheme(shape=rounded(18)),
-        navigation_bar_theme=ft.NavigationBarTheme(height=72),
-        snackbar_theme=ft.SnackBarTheme(behavior=ft.SnackBarBehavior.FLOATING, shape=rounded(14)),
-        dialog_theme=ft.DialogTheme(shape=rounded(28)),
-        page_transitions=ft.PageTransitionsTheme(android=ft.PageTransitionTheme.PREDICTIVE,
-                                                 ios=ft.PageTransitionTheme.CUPERTINO),
-    )
+    """The Flutter theme of the app (kept for older code; see mobix.theme)."""
+    return theme.flet_theme(dark)
 
 
 def prune_admin() -> None:

@@ -1,13 +1,13 @@
 # Mobix
 
-**Build Android apps in Python, the Django way.**
+**Build beautiful Android apps in Python, the Django way.**
 
 Developed by **Xudoyberdi Egamberdiyev**.
-Routing, models, a live phone preview and a one-command APK, out of the box. Flutter draws every pixel.
+Routing, models, ready-made themes, animations and components, a live phone preview and a one-command APK, out of the box. Flutter draws every pixel.
 
 ```bash
 pip install mobix
-mobix new mysite                     # like django-admin startproject
+mobix new mysite                     # like django-admin startproject (or: --template shop|chat|finance|news)
 cd mysite
 python manage.py runserver           # phone preview window + admin at http://127.0.0.1:8000/admin/
 python manage.py createsuperuser     # an account for the admin
@@ -20,15 +20,15 @@ mobix build aab                      # Google Play bundle: dist/mysite-0.1.0.aab
 `mobix <command>` and `python manage.py <command>` are the same thing.
 
 <p>
-  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-shop.png" width="200" alt="Shop template in the Mobix phone preview">
-  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-todo.png" width="200" alt="To-do template">
-  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-form.png" width="200" alt="A form built from a model">
-  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-chat-dark.png" width="200" alt="Chat template in dark mode">
+  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-shop.png" width="200" alt="Shop template, clean theme">
+  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-finance-glass-dark.png" width="200" alt="Finance template, glass theme, dark">
+  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-chat-soft.png" width="200" alt="Chat template, soft theme">
+  <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-news-dark.png" width="200" alt="News template, dark">
 </p>
 
-*Real screenshots of `mobix runserver`: the shop, todo, crud and chat templates (the last in dark mode). The preview is a phone, not a box: rounded body, status bar with the clock, camera cut-out and gesture bar, at the device's real size. Save a file and the screen updates in place, no rebuild, no restart.*
+*Real screenshots of `mobix runserver`: the shop (clean theme), finance (glass, dark), chat (soft) and news (clean, dark) templates, exactly as `mobix new` makes them. The preview is a phone, not a box: rounded body, status bar with the clock, camera cut-out and gesture bar, at the device's real size. Save a file and the screen updates in place, no rebuild, no restart.*
 
-> **Status: alpha (0.5).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
+> **Status: alpha (0.6).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
 
 ---
 
@@ -46,7 +46,10 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 | Safe defaults            | scrypt password hashes, login throttling, parameterised SQL, `mobix check` |
 | Talking to a server      | `mobix.http`: HTTPS/JSON client; `request.background()` keeps the UI smooth |
 | Small saved settings     | `mobix.storage`: `storage.set("theme", "dark")`, kept across restarts     |
-| Bottom tabs              | `Screen(tabs=[Tab("Notes", "/", ui.Icons.LIST), …])`                     |
+| A modern look            | `THEME = "clean"` (or `material`, `soft`, `glass`): colours, fonts (Inter, Manrope), corners, shadows, light/dark, in one line |
+| Motion                   | screens slide, fade or zoom in; cards fade up one by one (`ui.Stagger`), shrink under the finger (`ui.Pressable`); skeletons while loading; `ui.Hero` |
+| Ready components         | `ui.Carousel`, `ui.Promo`, `ui.ListItem`, `ui.StatCard`, `ui.LineChart`, `ui.BarChart`, `ui.Donut`, `ui.ProfileHeader`, `ui.SettingsGroup`, `ui.Empty`… |
+| Bottom tabs              | `Screen(tabs=[Tab("Notes", "/", "list"), …])`: an animated pill bar     |
 | Several languages        | `mobix.i18n`: `_("Notes")` + `locale/uz.json`, switch at runtime          |
 | Fast feedback            | `mobix runserver`: a phone-shaped window that reloads in ~30 ms on save; `--phone` for your real phone over Wi-Fi |
 | An app on your phone     | `mobix build apk`: one command, small per-CPU APKs, shrunk automatically |
@@ -198,21 +201,24 @@ Every command also runs as `python manage.py <command>` inside a project.
 ## Templates
 
 ```bash
-mobix new myapp                    # blank: home + settings tabs, accounts, admin website
-mobix new myshop --template shop   # catalog, product page, cart, checkout, orders
-mobix templates                    # see them all
+mobix new myapp                       # blank: home, profile and settings with theme switches
+mobix new myshop --template shop      # a store that looks finished from the first minute
+mobix new money -t finance --theme soft --color teal   # any template in any look
+mobix templates                       # see them all
 ```
 
-| Template | What you get |
-|---|---|
-| `blank` (default) | Home and Settings tabs, language picker, accounts and the admin website turned on |
-| `notes` | Notes with a detail screen |
-| `todo` | Tasks with priorities and All / Active / Done tabs |
-| `crud` | A contacts book: list, search, create, edit, delete with a ModelForm |
-| `shop` | Categories, products, cart, checkout (login required), orders, sample data |
-| `chat` | Chat bubbles, replies from your server (`CHAT_API_URL`) or a demo bot, in the background |
+| Template | What you get | Look |
+|---|---|---|
+| `blank` (default) | Home with a welcome banner, profile, settings with light/dark, language and a live theme picker | clean, indigo |
+| `shop` | Search, banner carousel, category chips, product grid, product page with a flying picture, cart with steppers, checkout (login required), orders, profile | clean, orange |
+| `chat` | Online contacts, chats with unread badges, chat bubbles, typing dots, replies from your server (`CHAT_API_URL`) or a demo bot | soft, blue |
+| `finance` | Balance card, quick actions, weekly spending chart, donut by category, budgets with progress bars, transactions, add an expense | glass, violet |
+| `news` | Top stories carousel, topics, article page, bookmarks; the feed loads with a skeleton (`ui.Deferred`) | clean, rose |
+| `notes` | Notes with a detail screen | soft, amber |
+| `todo` | Tasks with priorities and All / Active / Done tabs | clean, teal |
+| `crud` | A contacts book: list, search, create, edit, delete with a ModelForm | material, indigo |
 
-Every template is English with Uzbek and Russian translations, and each one is tested on every push.
+Every template is English with Uzbek and Russian translations, works in light and dark mode, and is tested on every push. Pictures are drawn (`ui.Cover`) until you add real photos.
 
 ## Several apps in one project
 
@@ -245,9 +251,61 @@ mobix runserver --phone
 
 prints your computer's address and a QR code. Scan it with the phone's camera (phone and computer on the same Wi-Fi) and the app opens in the phone's browser, at the phone's real size, with real touch and the real keyboard. The phone-shaped window opens on the computer as well. Every save reloads both. In Chrome, **⋮ → Add to Home screen** gives it an icon and opens it full screen like an installed app. Nothing is installed and no APK is built. While it runs, anyone on the same Wi-Fi can open it, so use it on your own network. `--no-window` serves phones only.
 
-## Look and feel
+## Design: themes, motion and components
 
-Apps use Material 3 out of the box: a color scheme from `THEME_COLOR`, rounded cards (20 px), filled rounded text fields, pill buttons, floating snack bars, rounded dialogs, a 72 px navigation bar and predictive back animations on Android. `THEME_MODE = "system"` follows the phone's light or dark mode. Switch the language with `ui.LanguagePicker(request)`.
+Apps made with Mobix look modern from the first screen. One line in `settings.py` picks the look of the whole app:
+
+```python
+THEME = "clean"          # "clean" (default), "material", "soft" or "glass"
+THEME_COLOR = "indigo"   # indigo, violet, blue, sky, teal, emerald, amber, orange, rose, pink, slate… or "#0ea5e9"
+THEME_MODE = "system"    # "light", "dark" or "system"; users can switch in the app
+# FONT = "Inter"         # or "Manrope", "system", or your own file in assets/fonts
+# TRANSITION = "slide"   # "slide", "fade", "zoom", "material" or "none"
+```
+
+<img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/themes.png" width="100%" alt="The shop template in the clean, material, soft and glass themes">
+
+| Theme | Feels like |
+|---|---|
+| `clean` | Calm and minimal: white cards with a hairline border, Inter, an animated pill tab bar, screens slide in |
+| `material` | Google's Material 3 as Flutter draws it, colours from `THEME_COLOR` |
+| `soft` | Rounder, a pastel gradient background, gentle coloured shadows, Manrope headings, a floating tab bar |
+| `glass` | Frosted cards over a deep gradient and a light accent glow. The most striking one; the glow stays subtle on purpose |
+
+Every theme has a light and a dark side. `ui.ThemeModeSwitch(request)` lets users pick light, dark or auto (remembered on the phone), `ui.LanguageSwitch(request)` switches the language, and `ui.ThemePicker(request)` tries all four themes live while you design. Fonts are bundled (Inter and Manrope, SIL Open Font License) and go into the APK with your assets.
+
+**Components that follow the theme.** Plain Python functions, so they mix with every Flutter widget:
+
+```python
+from mobix import Screen, Tab, ui
+
+TABS = [Tab("Home", "/", "home"), Tab("Stats", "/stats", "insights"), Tab("Profile", "/profile", "person")]
+
+def home(request):
+    return Screen(appbar=False, tabs=TABS, body=ui.Stagger([          # each card fades up after the one before
+        ui.Header("Discover", "Good evening", trailing=[ui.IconAction("notifications", badge=2)]),
+        ui.SearchField("Search products"),
+        ui.Carousel([ui.Promo("Summer sale", "-30% on audio", "Shop now", icon="headphones"),
+                     ui.Promo("Free delivery", "On orders over $50", colors=["#10B981", "#0D9488"])]),
+        ui.Section("Spending", "See all", lambda e: request.navigate("stats")),
+        ui.Surface(ui.LineChart([12, 18, 9, 24, 30, 21, 35], labels=list("MTWTFSS"))),
+        ui.Row([ui.StatCard("Income", "$2,750", "+12%", "south_west"),
+                ui.StatCard("Spent", "$370", "-4%", "north_east")]),
+        ui.ListItem("Coffee", "Food · 09:30", icon="restaurant", trailing="-$4.50"),
+    ]))
+```
+
+| Group | Components |
+|---|---|
+| Layout and cards | `Surface` (the theme's card; `on_click` makes it pressable), `Section`, `Header`, `Grid`, `HorizontalList` |
+| Content | `ListItem`, `StatCard`, `Promo`, `Carousel`, `Cover` (a picture or a drawn gradient), `Avatar`, `Tag`, `IconBadge`, `Rating`, `Progress`, `Heading` |
+| Input | `Button` (primary, tonal, outline, ghost), `SearchField`, `ChipBar`, `Segmented`, `Stepper`, `IconAction` |
+| Charts | `LineChart`, `BarChart`, `Donut`, `Sparkline` (drawn by Flutter's canvas, no extra packages in the APK) |
+| Pages | `ProfileHeader`, `SettingsGroup` + `SettingsItem`, `ThemeModeSwitch`, `LanguageSwitch`, `ThemePicker`, `Empty` (an illustrated empty state with a button) |
+| Motion | `Appear`, `Stagger`, `Pressable`, `Skeleton`, `SkeletonList`, `SkeletonCard`, `Deferred` (skeleton, then content once loading ends), `Hero` |
+| Icons | `ui.icon("home")` gives the Material icon in the theme's style (rounded, outlined…); `Tab("Home", "/", "home")` fills it in when active |
+
+**Motion, without thinking about it.** Screens come in with the theme's transition (slide, fade or zoom) in the preview and on the phone. `ui.Appear` and `ui.Stagger` play when a screen opens and not when it is refreshed, so adding to a cart doesn't make the list dance again. `MOTION = False` in settings turns entrance animations off.
 
 ## API in one page
 
@@ -265,7 +323,7 @@ request.toast("Saved")                  # short message at the bottom
 request.params, request.query           # URL params and ?query
 ```
 
-**UI**: `mobix.ui` is the full Flutter widget set as exposed by Flet (`ui.Text`, `ui.Column`, `ui.Row`, `ui.TextField`, `ui.ListTile`, `ui.Checkbox`, `ui.FilledButton`, `ui.Icons`, `ui.Colors`, …; see [flet.dev/docs/controls](https://flet.dev/docs/controls)), plus `ui.Title`, `ui.Muted` and `ui.Empty`.
+**UI**: `mobix.ui` is the full Flutter widget set as exposed by Flet (`ui.Text`, `ui.Column`, `ui.Row`, `ui.TextField`, `ui.ListTile`, `ui.Checkbox`, `ui.FilledButton`, `ui.Icons`, `ui.Colors`, …; see [flet.dev/docs/controls](https://flet.dev/docs/controls)), plus Mobix's themed components (`ui.Surface`, `ui.ListItem`, `ui.Carousel`, `ui.LineChart`, `ui.Empty`… see [Design](#design-themes-motion-and-components)), `ui.Title` and `ui.Muted`.
 
 **Models**: fields `CharField`, `TextField`, `IntegerField`, `FloatField`, `BooleanField`, `DateTimeField(auto_now_add=, auto_now=)`, `JSONField`, `ForeignKey(Model)`.
 
@@ -428,10 +486,11 @@ The key lives in your home folder, not in the project, so it never ends up in gi
 
 ## What works today
 
-Tested (`pytest`, 75 tests) and run for real:
+Tested (`pytest`, 97 tests) and run for real:
 
 - `mobix new` and `startapp` in Django's layout, `python manage.py` commands, every template's own `tests.py`, routing, navigation, the ORM and auto-migration
 - `mobix runserver` in a real Flutter desktop window: navigation with sliding screens, tabs, refresh in place, and hot reload in ~30 ms
+- every template in all four themes, light and dark, in the real preview window (the screenshots above); switching the theme, light/dark and the language live by clicking in the window
 - `mobix runserver --phone`: the app served over the network with the QR code; the desktop window connected to that server like a phone does (a phone's browser itself was not tested here)
 - the admin website: sign-in, search, filters, add, edit, delete, CSRF and Host checks, over real HTTP
 - `mobix sign` key creation (password via environment only)
@@ -445,11 +504,12 @@ Not yet: iOS, push notifications.
 1. **0.1 – Prototype**: `new`, `runserver`, `build apk`, `sign`, ORM, routing.
 2. **0.2 – Batteries**: `build aab`, smaller builds, forms, auth, admin, security checks.
 3. **0.3 – Speed and building blocks**: faster ORM and start-up, transactions, bulk writes, indexes, HTTP client, storage, tabs, i18n.
-4. **0.4 – Templates and design**: six project templates, `startapp`, phone-shaped preview, Material 3 defaults.
-5. **0.5 – Feels like a phone** (this): screens slide in and out, refresh in place, `runserver --phone` over Wi-Fi, the admin as a website.
-6. **0.6 – Data**: real migrations (rename/remove columns), sync with a REST/Django backend, settings screen.
-7. **0.7 – Smaller and faster**: trim the embedded Python's unused native modules, a leaner Flutter shell, Rust only where profiling shows computation is the bottleneck.
-8. **0.8 – Devices**: a Mobix companion app for Android (runserver without the browser), push notifications, camera, location.
+4. **0.4 – Templates**: six project templates, `startapp`, phone-shaped preview, Material 3 defaults.
+5. **0.5 – Feels like a phone**: screens slide in and out, refresh in place, `runserver --phone` over Wi-Fi, the admin as a website.
+6. **0.6 – Design** (this): four themes with light and dark, bundled fonts, transitions and entrance animations, skeletons, 30+ themed components with charts, shop, chat, finance and news templates, a documentation site.
+7. **0.7 – Data**: real migrations (rename/remove columns), sync with a REST/Django backend.
+8. **0.8 – Smaller and faster**: trim the embedded Python's unused native modules, a leaner Flutter shell, Rust only where profiling shows computation is the bottleneck.
+9. **0.9 – Devices**: a Mobix companion app for Android (runserver without the browser), push notifications, camera, location.
 
 ## Compared with
 

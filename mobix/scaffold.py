@@ -31,15 +31,25 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 TEMPLATE_DIR = TEMPLATES_DIR  # backwards compatibility
 
 # The app each template brings, by template name.
-TEMPLATE_APPS = {"blank": "home", "notes": "notes", "todo": "tasks", "crud": "contacts", "shop": "shop", "chat": "chat"}
+TEMPLATE_APPS = {"blank": "home", "notes": "notes", "todo": "tasks", "crud": "contacts", "shop": "shop", "chat": "chat",
+                 "finance": "wallet", "news": "news"}
 
 TEMPLATES = {
-    "blank": "An empty app: home and settings tabs, accounts and admin turned on.",
-    "notes": "Notes with a detail screen, search-free and simple.",
+    "blank": "A home screen, a profile and settings with light/dark and theme switches.",
+    "shop": "A store: banners, categories, product grid, product page, cart, checkout, orders.",
+    "chat": "A messenger: chats list, chat bubbles, typing dots, replies from a server or a demo bot.",
+    "finance": "A wallet: balance card, spending chart, budgets, transactions, add an expense.",
+    "news": "A news reader: top story carousel, topics, article page, bookmarks.",
+    "notes": "Notes with a detail screen, simple and calm.",
     "todo": "A to-do list with priorities and All / Active / Done tabs.",
     "crud": "A contacts book: list, search, create, edit, delete (ModelForm).",
-    "shop": "Catalog with categories, product page, cart, checkout and orders.",
-    "chat": "A chat screen with replies from a server or a demo bot (background work).",
+}
+
+# The look each template starts with (THEME, THEME_COLOR); change them in settings.py.
+TEMPLATE_STYLE = {
+    "blank": ("clean", "indigo"), "shop": ("clean", "orange"), "chat": ("soft", "blue"),
+    "finance": ("glass", "violet"), "news": ("clean", "rose"), "notes": ("soft", "amber"),
+    "todo": ("clean", "teal"), "crud": ("material", "indigo"),
 }
 DEFAULT_TEMPLATE = "blank"
 _NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,48}$")
@@ -80,9 +90,14 @@ def _copy_tree(src_root: Path, target: Path, values: dict[str, str]) -> None:
 
 
 def create_project(name: str, directory: str | None = None, app_id: str | None = None,
-                   org: str | None = None, template: str = DEFAULT_TEMPLATE) -> Path:
-    """`mobix new <name>`: like `django-admin startproject`, plus one app from the template."""
+                   org: str | None = None, template: str = DEFAULT_TEMPLATE, theme: str | None = None,
+                   color: str | None = None) -> Path:
+    """`mobix new <name>`: like `django-admin startproject`, plus one app from the template.
+
+    ``theme`` and ``color`` set THEME and THEME_COLOR (default: the template's own look).
+    """
     from . import __version__
+    from .theme import ACCENTS, THEMES
 
     if template not in TEMPLATES:
         raise ValueError(f"Unknown template '{template}'. Choose one of: {', '.join(TEMPLATES)}")
@@ -97,6 +112,13 @@ def create_project(name: str, directory: str | None = None, app_id: str | None =
     app_id = app_id or f"com.example.{slug.replace('_', '')}"
     if not re.match(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$", app_id):
         raise ValueError(f"'{app_id}' is not a valid Android package name (e.g. com.mycompany.notes)")
+    style_theme, style_color = TEMPLATE_STYLE.get(template, ("clean", "indigo"))
+    theme = theme or style_theme
+    color = color or style_color
+    if theme not in THEMES:
+        raise ValueError(f"Unknown theme '{theme}'. Choose one of: {', '.join(THEMES)}")
+    if color not in ACCENTS and not re.match(r"^#[0-9A-Fa-f]{6}$", color):
+        raise ValueError(f"Unknown color '{color}'. Use one of {', '.join(ACCENTS)} or a hex like #0ea5e9")
     main_app = TEMPLATE_APPS[template]
     if main_app == slug:  # Django doesn't allow an app named like the project either
         main_app = f"{main_app}_app"
@@ -108,6 +130,8 @@ def create_project(name: str, directory: str | None = None, app_id: str | None =
         "template": template,
         "main_app": main_app,
         "mobix_version": __version__,
+        "theme": theme,
+        "theme_color": color,
     }
     target.mkdir(parents=True, exist_ok=True)
     _copy_tree(TEMPLATES_DIR / "_base", target, values)
@@ -131,7 +155,9 @@ def create_project(name: str, directory: str | None = None, app_id: str | None =
     (target / "assets").mkdir(exist_ok=True)
     icon = target / "assets" / "icon.png"
     if not icon.exists():
-        icon.write_bytes(make_icon_png())
+        a, a2 = ACCENTS.get(color, (color, color))
+        icon.write_bytes(make_icon_png(colors=(a, a2)))
+    _copy_fonts(target / "assets", theme)
     try:
         (target / "manage.py").chmod(0o755)
     except OSError:
@@ -231,16 +257,35 @@ def create_app(project: Path, name: str) -> list[str]:
     return done
 
 
-def make_icon_png(size: int = 512) -> bytes:
-    """A simple default app icon (indigo square, white ring) without Pillow."""
+def _copy_fonts(assets: Path, theme_name: str) -> None:
+    """Put the theme's fonts in assets/fonts so the preview and the APK use them."""
+    from .theme import _FACTORIES, ensure_font, FONT_FILES
+
+    th = _FACTORIES[theme_name]("#000000", "#000000")
+    for family in {th.font, th.display_font} - {None}:
+        if family in FONT_FILES:
+            ensure_font(str(assets), FONT_FILES[family])
+
+
+def _rgb(hex_color: str) -> tuple[int, int, int]:
+    h = hex_color.lstrip("#")[-6:]
+    try:
+        return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    except ValueError:
+        return 79, 70, 229
+
+
+def make_icon_png(size: int = 512, colors: tuple[str, str] = ("#4F46E5", "#7C3AED")) -> bytes:
+    """A simple default app icon (gradient square in the theme's colours, white ring) without Pillow."""
     rows = []
     c = (size - 1) / 2
     r_out, r_in = size * 0.30, size * 0.19
+    c1, c2 = _rgb(colors[0]), _rgb(colors[1])
     for y in range(size):
         row = bytearray(b"\x00")
         for x in range(size):
             t = (x + y) / (2 * size)
-            bg = (int(79 - 40 * t), int(70 - 30 * t), int(229 - 60 * t))
+            bg = tuple(int(a + (b - a) * t) for a, b in zip(c1, c2))
             d = ((x - c) ** 2 + (y - c) ** 2) ** 0.5
             row += bytes((255, 255, 255)) if r_in <= d <= r_out else bytes(bg)
         rows.append(bytes(row))

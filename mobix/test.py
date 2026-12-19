@@ -54,7 +54,7 @@ def walk(control: Any) -> list[Any]:
         seen.add(id(c))
         out.append(c)
         for attr in ("appbar", "title", "leading", "actions", "content", "controls", "floating_action_button",
-                     "navigation_bar", "destinations", "subtitle", "trailing"):
+                     "navigation_bar", "bottom_appbar", "destinations", "subtitle", "trailing"):
             value = getattr(c, attr, None)
             if isinstance(value, (list, tuple)):
                 for v in value:
@@ -89,9 +89,9 @@ class ScreenResult:
         return [c for c in self.controls if isinstance(c, kind)]
 
     def tap(self, text: str) -> None:
-        """Press the first tappable control that shows ``text``."""
+        """Press the first tappable control that shows ``text`` (buttons, ui.Pressable cards...)."""
         for c in self.controls:
-            handler = getattr(c, "on_click", None)
+            handler = getattr(c, "on_click", None) or getattr(c, "on_tap", None)
             if handler and text in ScreenResult(c).texts:
                 handler(SimpleNamespace(control=c))
                 return

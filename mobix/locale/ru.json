@@ -80,5 +80,20 @@
   "Dark mode": "Тёмная тема",
   "Welcome, {name}": "Добро пожаловать, {name}",
   "it edits this project's development database": "изменяет базу данных разработки этого проекта",
-  "rows": "записей"
+  "rows": "записей",
+  "Light": "Светлая",
+  "Dark": "Тёмная",
+  "Auto": "Авто",
+  "Appearance": "Оформление",
+  "Settings": "Настройки",
+  "Profile": "Профиль",
+  "Home": "Главная",
+  "Coming soon": "Скоро",
+  "See all": "Все",
+  "Nothing found": "Ничего не найдено",
+  "Notifications": "Уведомления",
+  "Today": "Сегодня",
+  "Guest": "Гость",
+  "About": "О приложении",
+  "Version": "Версия"
 }

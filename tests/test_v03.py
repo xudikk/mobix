@@ -9,6 +9,7 @@ import pytest
 
 from mobix import db, http, i18n, storage
 from mobix.app import MobixApp
+from mobix.conf import settings
 
 from .test_app import find, texts
 
@@ -98,6 +99,14 @@ def test_i18n(project):
 
 def test_language_switch_and_tabs(project, fake_page):
     i18n.reset()
+    settings.configure(NAV_STYLE="material")     # Flutter's NavigationBar instead of the pill bar
+    try:
+        _language_switch_and_tabs(fake_page)
+    finally:
+        settings._overrides.pop("NAV_STYLE", None)
+
+
+def _language_switch_and_tabs(fake_page):
     app = MobixApp(fake_page, dev=True)
     app.start()
     home = fake_page.views[-1]
