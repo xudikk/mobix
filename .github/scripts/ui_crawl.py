@@ -129,6 +129,7 @@ def run(apk: str, package: str, taps: int, events: int) -> list[str]:
     adb("install", "-r", apk, check=True, timeout=180)
     adb("logcat", "-c")
     log_file = f"logcat-{package}.txt"
+    stalled = None
     logcat = subprocess.Popen(["adb", "logcat", "-v", "brief"], stdout=open(log_file, "w"), stderr=subprocess.STDOUT)
     try:
         launch(package)
@@ -138,14 +139,18 @@ def run(apk: str, package: str, taps: int, events: int) -> list[str]:
                   "--ignore-security-exceptions", "-v", str(events), timeout=900)
         done = re.search(r"Events injected: (\d+)", out)
         print(f"  monkey: {done.group(1) if done else '?'} of {events} events", flush=True)
+        stalled = None
         if done is None or int(done.group(1)) < events:
-            print("  ! monkey stopped early:\n" + out[-1500:], flush=True)
+            stalled = f"monkey stopped early ({done.group(1) if done else 'no answer from the device'})"
+            print(f"  ! {stalled}:\n" + out[-1500:], flush=True)
         pressed = crawl(package, taps)
         print(f"  {pressed} element taps", flush=True)
         time.sleep(3)
     finally:
         logcat.terminate()
     found = problems(package, log_file)
+    if stalled:
+        found.append(stalled + ": the app or the emulator stopped answering; see the logcat artifact")
     lines = sum(1 for _ in open(log_file, errors="replace"))
     print(f"  {len(found)} problem(s); {lines} logcat lines read", flush=True)
     if not any(package in line or "python.std" in line for line in open(log_file, errors="replace")):

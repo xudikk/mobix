@@ -3,12 +3,14 @@
 ## 0.7.3
 
 - **Every button of every template is pressed in CI now.** A new test opens each screen of the eight templates and the three examples and calls every handler on it (buttons, list items, switches, fields, the tabs, dialog buttons) the way the phone would, one at a time from a fresh screen; then again after the app's own "delete all" button and once more with every table empty. About 530 presses; a red error screen or a logged error fails it. It also catches 0.7.1's finance bug when that is put back.
-- **A second CI workflow does it on Android, in an emulator:** it builds the finance, chat, news and shop templates and `examples/livechat` as APKs, then in an emulator taps every element uiautomator sees on each screen, adds Android's monkey (random taps, swipes, typing), and fails on any Python traceback or crash in logcat. The live chat talks to `mobix realtime` running on the CI machine.
+- **On Android too (Emulator UI workflow, on demand for now):** it builds the finance, chat, news and shop templates and `examples/livechat` as APKs and runs each in its own emulator: Android's monkey (random taps, swipes, typing), then every element uiautomator sees, while logcat is saved; any Python traceback, crash or ANR fails it. The live chat talks to `mobix realtime` on the CI machine. uiautomator still stalls on screens that keep animating, so it runs only when started by hand until that is solved.
 - **Fix: the chat template's demo bot failed on most messages.** `_("You said: {text}", text=...)` clashed with `gettext`'s own first argument; `gettext`'s text is now positional only, so `text=` (and any name) works as a placeholder.
 - **Fix: background work could read a row as nothing.** The UI thread and background work (`request.background`, WebSocket listeners) share one SQLite connection, and rows were read after its lock was let go; another thread's query in between could make a read return `None` (found by the press-everything test as "JSON object must be str, not NoneType" in `storage.get`). Every statement's rows are now read while the lock is held.
 - **Python's output reaches logcat in an APK** (`adb logcat -s python.stderr python.stdout`): `print()` and the traceback behind an error screen. Before, they went nowhere.
 - **The NDK is installed before Gradle runs**, and installed again if the download breaks (it broke once in CI with "Error reading Zip content" and failed the whole build).
 - The error screen's Try again found the wrong screen after a screen had been replaced in place; fixed.
+- **Fix: the fast rebuild did not happen on Linux.** APKs without an upload key are now signed with Android's debug key passed explicitly to Gradle and to apksigner (keytool makes it if the computer has none), so the rebuild finds it. A full build now says why it is full ("Full build: version changed").
+- CI: the macOS wheel check moved to its own workflow (releases, weekly, on demand); its runner often waited in GitHub's queue until it was cancelled, which marked every push as failed.
 
 ## 0.7.2
 

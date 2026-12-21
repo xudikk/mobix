@@ -92,3 +92,8 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           script: python .github/scripts/ui_crawl.py --taps 50 --events 300 "apks/${{ matrix.app }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logcat-${{ strategy.job-index }}
+          path: logcat-*.txt
