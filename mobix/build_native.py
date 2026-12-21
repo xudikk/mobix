@@ -1,8 +1,8 @@
 """`mobix build apk --native`: the APK with Mobix's own client and CPython's official Android build.
 
-No Flet and no third-party packager: the Flutter client (client/) draws the app,
+No Flet and no third-party packager: the Flutter client (mobix/client/) draws the app,
 and the Python that runs it is the Android build from python.org (PEP 738),
-started by a small C bridge (client/android/app/src/main/cpp/mobixpy.c).
+started by a small C bridge (mobix/client/android/app/src/main/cpp/mobixpy.c).
 
     build/mobix-native/            kept between builds (Gradle reuses its work)
       client/                      a copy of Mobix's Flutter client
@@ -42,10 +42,10 @@ STDLIB_SKIP = {"test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3
 
 def client_source() -> Path:
     here = Path(__file__).resolve().parent
-    for candidate in (here / "client", here.parent / "client"):
+    for candidate in (here / "client",):
         if (candidate / "pubspec.yaml").exists():
             return candidate
-    raise BuildError("Mobix's Flutter client sources were not found (client/).")
+    raise BuildError("Mobix's Flutter client sources were not found (mobix/client/).")
 
 
 def _ctx() -> ssl.SSLContext:
@@ -84,9 +84,29 @@ def _prefix(root: Path) -> Path:
     raise BuildError(f"No libpython3.x.so in {root}")
 
 
+# CPython's own test modules, compiled; an app never imports them.
+DYNLOAD_SKIP = ("_test", "_ctypes_test", "xxlimited", "xxsubtype", "_xxtestfuzz")
+
+
 def _skip(rel: Path) -> bool:
     parts = rel.parts
+    if parts and parts[0].startswith("config-3"):  # headers and scripts for building C extensions
+        return True
+    if len(parts) == 2 and parts[0] == "lib-dynload" and parts[1].startswith(DYNLOAD_SKIP):
+        return True
     return any(p in STDLIB_SKIP for p in parts) or "/".join(parts[:2]) in STDLIB_SKIP or rel.suffix in (".pyc", ".a")
+
+
+def _native_libs(lib: Path) -> list[Path]:
+    """The .so files the app loads: Python's own copies (lib*_python.so) of OpenSSL and SQLite,
+    not the plain-named duplicates, and not libpython3.so (the stable-ABI stub nothing here links to)."""
+    names = {so.name for so in lib.glob("*.so")}
+    keep = []
+    for so in sorted(lib.glob("*.so")):
+        if so.name == "libpython3.so" or so.name.replace(".so", "_python.so") in names:
+            continue
+        keep.append(so)
+    return keep
 
 
 def stage_python(client: Path, abi: str) -> None:
@@ -95,7 +115,7 @@ def stage_python(client: Path, abi: str) -> None:
     if jni.exists():
         shutil.rmtree(jni)
     jni.mkdir(parents=True)
-    for so in (prefix / "lib").glob("*.so"):
+    for so in _native_libs(prefix / "lib"):
         shutil.copy2(so, jni / so.name)
     inc = client / "android" / "app" / "src" / "main" / "python" / abi / "include"
     if inc.exists():

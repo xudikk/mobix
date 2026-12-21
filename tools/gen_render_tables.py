@@ -59,8 +59,8 @@ def gen_icons(sdk: Path):
             "const Map<String, int> materialIcons = {"]
     dart += [f"  '{n}': {-c if m else c}," for n, c, m in pairs]
     dart.append("};")
-    (ROOT / "client/lib/src/icons.g.dart").parent.mkdir(parents=True, exist_ok=True)
-    (ROOT / "client/lib/src/icons.g.dart").write_text("\n".join(dart) + "\n", encoding="utf-8")
+    (ROOT / "mobix/client/lib/src/icons.g.dart").parent.mkdir(parents=True, exist_ok=True)
+    (ROOT / "mobix/client/lib/src/icons.g.dart").write_text("\n".join(dart) + "\n", encoding="utf-8")
     print(len(pairs), "icons")
 
 

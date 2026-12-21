@@ -39,7 +39,7 @@ def client_path() -> Path | None:
     candidates = [Path.home() / ".mobix" / "client" / __version__ / exe,
                   Path.home() / ".mobix" / "client" / __version__ / "mobix_client.app" / "Contents" / "MacOS" /
                   "mobix_client"]
-    repo = Path(__file__).resolve().parents[2] / "client" / "build"
+    repo = Path(__file__).resolve().parents[1] / "client" / "build"
     if system == "linux":
         candidates += sorted(repo.glob("linux/*/release/bundle/mobix_client"))
     elif system == "windows":

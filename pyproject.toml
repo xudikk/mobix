@@ -41,7 +41,12 @@ Author = "https://neocoder.uz/about.html"
 include = ["mobix*"]
 
 [tool.setuptools.package-data]
-mobix = ["locale/*.json", "templates/**/*", "templates/*/.*", "fonts/*", "py.typed"]
+mobix = ["locale/*.json", "templates/**/*", "templates/*/.*", "fonts/*", "py.typed", "client/**/*", "client/**/.*"]
+
+[tool.setuptools.exclude-package-data]
+mobix = ["client/build/**", "client/.dart_tool/**", "client/**/.gradle/**", "client/android/local.properties",
+         "client/android/app/src/main/jniLibs/**", "client/android/app/src/main/assets/mobix/**",
+         "client/android/app/src/main/python/**", "client/.flutter-plugins*", "client/**/ephemeral/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

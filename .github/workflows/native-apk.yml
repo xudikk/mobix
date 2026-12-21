@@ -1,17 +1,18 @@
 name: Native APK
 
-# Builds the shop sample as an APK with Mobix's own client and python.org's Android Python
-# (no Flet), then opens it in an Android emulator and takes a screenshot.
+# Builds the shop sample twice, with Mobix's own client and python.org's Android Python (no Flet)
+# and with Flet, then runs both in the same Android emulator and compares size, startup and memory.
 on:
   push:
     branches: [main]
-    paths: ["client/**", "mobix/render/**", "mobix/build_native.py", ".github/workflows/native-apk.yml"]
+    paths: ["mobix/client/**", "mobix/render/**", "mobix/build_native.py", ".github/workflows/native-apk.yml",
+            ".github/scripts/measure_startup.py"]
   workflow_dispatch:
 
 jobs:
-  apk:
+  native:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 60
     steps:
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift "$AGENT_TOOLSDIRECTORY/CodeQL"
@@ -34,7 +35,7 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.mobix/python-android
-          key: mobix-native-${{ runner.os }}-${{ hashFiles('client/android/**/*.kts', 'mobix/build_native.py') }}
+          key: mobix-native-${{ runner.os }}-${{ hashFiles('mobix/client/android/**/*.kts', 'mobix/build_native.py') }}
           restore-keys: mobix-native-${{ runner.os }}-
       - run: pip install -e .
       - run: mobix new shopdemo -t shop --id dev.mobix.shop
@@ -42,70 +43,83 @@ jobs:
         working-directory: shopdemo
         run: |
           start=$(date +%s)
-          MOBIX_RENDERER=native mobix build apk --native --arch arm64-v8a x86_64
-          echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
-      - name: Sizes
-        working-directory: shopdemo
-        run: |
-          echo "### Native APK (no Flet), built in ${BUILD_SECONDS} s" >> "$GITHUB_STEP_SUMMARY"
-          echo "| File | Size |" >> "$GITHUB_STEP_SUMMARY"
-          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
-          for f in dist/*.apk; do echo "| $(basename "$f") | $(stat -c %s "$f") bytes |" >> "$GITHUB_STEP_SUMMARY"; done
-          apk=$(ls dist/*arm64-v8a.apk | head -1)
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); [print(f'{i.compress_size:>10}  {i.filename}') for i in sorted(z.infolist(), key=lambda i: -i.compress_size)[:20]]" "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-      - name: Libraries each native module needs
-        working-directory: shopdemo/build/mobix-native/client/android/app/src/main
-        run: |
-          for f in jniLibs/x86_64/*.so; do echo "$f: $(readelf -d "$f" | grep NEEDED | sed 's/.*\[//;s/\]//' | tr '\n' ' ')"; done
-          mkdir -p /tmp/py && cd /tmp/py && unzip -q -o "$OLDPWD/assets/mobix/python.zip"
-          for f in $(find /tmp/py -name '*.so' | sort); do n=$(readelf -d "$f" | grep NEEDED | sed 's/.*\[//;s/\]//' | grep -v '^libc.so\|^libm.so\|^libdl.so\|^liblog.so\|libpython' | tr '\n' ' '); [ -n "$n" ] && echo "$(basename "$f"): $n"; done
-          du -sh /tmp/py/lib/*/* | sort -h | tail -25
+          mobix build apk --native --arch arm64-v8a x86_64
+          echo "Built in $(( $(date +%s) - start )) s"
+          for f in dist/*.apk; do echo "SIZE $(basename "$f") $(stat -c %s "$f")"; done
+          python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); [print(f'{i.compress_size:>10}  {i.filename}') for i in sorted(z.infolist(), key=lambda i: -i.compress_size)[:16]]" dist/*arm64-v8a.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: shop-native-apk
+          name: native-apk
           path: shopdemo/dist/*.apk
+
+  flet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/flutter
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.pub-cache
+          key: mobix-android-${{ runner.os }}-flet-1.1.4
+      - run: pip install -e .
+      - run: mobix new shopdemo -t shop --id dev.mobix.shop
+      - name: Build APK with Flet (the old way)
+        working-directory: shopdemo
+        run: |
+          start=$(date +%s)
+          MOBIX_RENDERER=flet mobix build apk --debug-sign --arch arm64-v8a x86_64
+          echo "Built in $(( $(date +%s) - start )) s"
+          for f in dist/*.apk; do echo "SIZE $(basename "$f") $(stat -c %s "$f")"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flet-apk
+          path: shopdemo/dist/*.apk
+
+  emulator:
+    needs: [native, flet]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: apks
+      - name: Tools for reading the screen recordings
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          pip install -q pillow
+          ls -la apks/*
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run in an emulator
+      - name: Same emulator, both APKs, three launches each after the first
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
           target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
           disable-animations: false
           script: |
-            adb install -r shopdemo/dist/*x86_64.apk
-            adb logcat -c
-            adb shell monkey -p dev.mobix.shop -c android.intent.category.LAUNCHER 1
-            sleep 25
-            adb exec-out screencap -p > shot-home.png
-            adb shell input tap 300 1150
-            sleep 4
-            adb exec-out screencap -p > shot-tap.png
-            adb logcat -d -v time | grep -iE "mobix|python|flutter|AndroidRuntime|ActivityTaskManager: (Start|Displayed)" | tail -200 > logcat.txt || true
-            adb shell dumpsys meminfo dev.mobix.shop | head -40 > meminfo.txt || true
-            cat logcat.txt meminfo.txt
-            adb shell am force-stop dev.mobix.shop
-            sleep 2
-            adb logcat -c
-            adb shell monkey -p dev.mobix.shop -c android.intent.category.LAUNCHER 1
-            sleep 15
-            adb logcat -d -v time | grep -iE "first screen|Displayed|Start proc" || true
-      - name: Screenshots in the log
-        if: always()
-        run: |
-          pip install -q pillow
-          for f in shot-*.png; do [ -f "$f" ] || continue; python -c "import sys,io,base64; from PIL import Image; im=Image.open(sys.argv[1]).convert('RGB'); im.thumbnail((360,800)); b=io.BytesIO(); im.save(b,'JPEG',quality=70); print('SHOT', sys.argv[1], base64.b64encode(b.getvalue()).decode())" "$f"; done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: emulator
-          path: |
-            shot-*.png
-            logcat.txt
-            meminfo.txt
+            adb root || true
+            sleep 3
+            python .github/scripts/measure_startup.py "$(ls apks/flet-apk/*x86_64*.apk | head -1)" flet 4
+            python .github/scripts/measure_startup.py "$(ls apks/native-apk/*x86_64*.apk | head -1)" native 4
+            python .github/scripts/measure_startup.py "$(ls apks/flet-apk/*x86_64*.apk | head -1)" flet-again 3
+            python .github/scripts/measure_startup.py "$(ls apks/native-apk/*x86_64*.apk | head -1)" native-again 3
