@@ -332,6 +332,9 @@ def build_aab(project: Path, **kw) -> list[Path]:
 
 
 def doctor() -> int:
+    from . import toolchain
+    from .render.server import client_path
+
     ok = True
 
     def line(good: bool, label: str, hint: str = "") -> None:
@@ -340,12 +343,21 @@ def doctor() -> int:
         print(f"  {'✔' if good else '✘'} {label}" + (f"  → {hint}" if hint and not good else ""))
 
     line(sys.version_info >= (3, 10), f"Python {sys.version.split()[0]}", "Mobix needs Python 3.10+")
+    client = client_path()
+    print(f"  {'✔' if client else '•'} Preview window: "
+          f"{client or 'downloaded by the first mobix runserver (about 30 MB)'}")
     try:
-        line(True, f"Flet {_flet_version()} (Flutter renderer)")
+        print(f"  • Flet {_flet_version()} installed (only for 'mobix build apk --flet')")
     except importlib.metadata.PackageNotFoundError:
-        line(False, "Flet", "pip install mobix")
-    java = shutil.which("java")
-    print(f"  {'✔' if java else '•'} java on PATH: {java or 'not needed, the first build installs JDK 17 for you'}")
-    print("  Build tools (downloaded once, shared by all projects):")
-    print_toolchain()
+        pass
+    print("  Build tools (downloaded by the first build if missing, shared by all projects):")
+    missing = []
+    for label, path, size in toolchain.report():
+        if path:
+            print(f"  ✔ {label}: {path}")
+        else:
+            missing.append(f"{label} ({size})")
+            print(f"  • {label}: not yet, {size}")
+    if missing:
+        print("  The first 'mobix build apk' downloads these once; every later build reuses them.")
     return 0 if ok else 1

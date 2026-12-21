@@ -72,6 +72,7 @@ def main() -> None:
     work.mkdir(parents=True, exist_ok=True)
     adb("uninstall", PKG)
     adb("install", "-r", apk, check=True)
+    adb("logcat", "-c")
     times = [one_run(work, n) for n in range(runs)]
     time.sleep(2)
     shot = work / "home.png"
@@ -79,6 +80,10 @@ def main() -> None:
     mem = adb("shell", "dumpsys", "meminfo", PKG)
     pss = next((line.split()[2] for line in mem.splitlines() if "TOTAL PSS:" in line), "?")
     du = adb("shell", "du", "-sk", f"/data/data/{PKG}") or "?"
+    log = adb("logcat", "-d", "-v", "time")
+    marks = [line for line in log.splitlines()
+             if "first screen drawn" in line or "Start proc" in line and PKG in line or "Displayed " + PKG in line]
+    print("\n".join(marks[-12:]))
     warm = [t for t in times[1:] if t is not None]
     result = {"tag": tag, "apk_bytes": Path(apk).stat().st_size, "first_launch_s": times[0],
               "launches_s": times[1:], "median_s": statistics.median(warm) if warm else None,

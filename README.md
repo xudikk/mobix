@@ -12,7 +12,7 @@ cd mysite
 python manage.py runserver           # phone preview window + admin at http://127.0.0.1:8000/admin/
 python manage.py createsuperuser     # an account for the admin
 python manage.py startapp blog       # like Django: admin.py, apps.py, models.py, tests.py, urls.py, views.py
-python manage.py runserver --phone   # also on your real phone over Wi-Fi (scan the QR code)
+python manage.py runserver --phone   # also on your real phone over Wi-Fi (Mobix Preview app, scan the QR code)
 mobix build apk                      # APKs to install: dist/mysite-0.1.0-arm64-v8a.apk …
 mobix build aab                      # Google Play bundle: dist/mysite-0.1.0.aab
 ```
@@ -187,7 +187,7 @@ Every command also runs as `python manage.py <command>` inside a project.
 | `mobix new <name> [--template t] [--id com.x.app]` | Create a working project from a template (`blank` by default) |
 | `mobix templates`          | List templates: blank, notes, todo, crud, shop, chat                             |
 | `mobix startapp <name>`    | Add an app like Django's (admin.py, apps.py, models.py, tests.py, urls.py, views.py), added to INSTALLED_APPS and the project's urls.py |
-| `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web`, `--no-admin` |
+| `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web` (needs `mobix[flet]`), `--no-admin` |
 | `mobix admin`              | Only the admin website: http://127.0.0.1:8000/admin/ (`--port`)                  |
 | `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
 | `mobix build apk`          | APKs to install on phones, one small file per CPU type. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |
@@ -251,7 +251,9 @@ Set `PREVIEW_DEVICE` in `settings.py` to make a device your default. On a small 
 mobix runserver --phone
 ```
 
-prints your computer's address and a QR code. Scan it with the phone's camera (phone and computer on the same Wi-Fi) and the app opens in the phone's browser, at the phone's real size, with real touch and the real keyboard. The phone-shaped window opens on the computer as well. Every save reloads both. In Chrome, **⋮ → Add to Home screen** gives it an icon and opens it full screen like an installed app. Nothing is installed and no APK is built. While it runs, anyone on the same Wi-Fi can open it, so use it on your own network. `--no-window` serves phones only.
+prints your computer's address and a QR code. On the phone (same Wi-Fi as the computer) install **Mobix Preview** once: `mobix-preview.apk` from the [GitHub release](https://github.com/xudikk/mobix/releases) of your Mobix version (the command prints the link). Scan the QR code with the camera, or open Mobix Preview and type the address, and tap Connect: the app runs on the phone at its real size, with real touch and the real keyboard, drawn by the same client as the APK you will build. The phone-shaped window opens on the computer as well. Every save reloads both. No APK of your app is built. While it runs, anyone on the same Wi-Fi can connect, so use it on your own network. `--no-window` serves phones only.
+
+The browser version of the old renderer is still there for a phone without Mobix Preview: `pip install "mobix[flet]"` and `mobix runserver --web --phone`.
 
 ## Design: themes, motion and components
 
@@ -326,7 +328,7 @@ request.toast("Saved")                  # short message at the bottom
 request.params, request.query           # URL params and ?query
 ```
 
-**UI**: `mobix.ui` is the full Flutter widget set as exposed by Flet (`ui.Text`, `ui.Column`, `ui.Row`, `ui.TextField`, `ui.ListTile`, `ui.Checkbox`, `ui.FilledButton`, `ui.Icons`, `ui.Colors`, …; see [flet.dev/docs/controls](https://flet.dev/docs/controls)), plus Mobix's themed components (`ui.Surface`, `ui.ListItem`, `ui.Carousel`, `ui.LineChart`, `ui.Empty`… see [Design](#design-themes-motion-and-components)), `ui.Title` and `ui.Muted`.
+**UI**: `mobix.ui` is a Flutter widget set with Flet's Python API, drawn by Mobix's own client (`ui.Text`, `ui.Column`, `ui.Row`, `ui.TextField`, `ui.ListTile`, `ui.Checkbox`, `ui.FilledButton`, `ui.Icons`, `ui.Colors`, …; see [flet.dev/docs/controls](https://flet.dev/docs/controls)), plus Mobix's themed components (`ui.Surface`, `ui.ListItem`, `ui.Carousel`, `ui.LineChart`, `ui.Empty`… see [Design](#design-themes-motion-and-components)), `ui.Title` and `ui.Muted`.
 
 **Models**: fields `CharField`, `TextField`, `IntegerField`, `FloatField`, `BooleanField`, `DateTimeField(auto_now_add=, auto_now=)`, `JSONField`, `ForeignKey(Model)`.
 
@@ -429,15 +431,16 @@ def feedback(request):
 ## How it works
 
 ```
- your Python  ──►  Mobix (routing, ORM, screens)  ──►  Flet protocol  ──►  Flutter engine
-                                                                           ├─ desktop window (runserver)
-                                                                           ├─ phone browser over Wi-Fi (runserver --phone)
-                                                                           └─ Android APK (build)
+ your Python  ──►  Mobix (routing, ORM, screens)  ──►  Mobix protocol  ──►  Mobix client (Flutter)
+                   only what changed, MessagePack                         ├─ desktop window (runserver)
+                                                                          ├─ Mobix Preview on a phone (runserver --phone)
+                                                                          └─ Android APK (build)
  your models  ──►  admin website (runserver, mobix admin; stays on your computer)
 ```
 
-* **Rendering: Flutter.** Mobix builds its screens from [Flet](https://flet.dev)'s Python bindings for Flutter widgets. The same Flutter engine draws the desktop preview and the phone app, so what you see while coding is what ships.
-* **On the phone, Python runs inside the APK** (CPython embedded by Flet's build pipeline). `mobix build apk` copies your project and the Mobix runtime into `build/mobix-stage`, writes the build metadata from `settings.py` and runs the Flutter Android build.
+* **Rendering: Mobix's own Flutter client.** Screens are Python objects with Flet's familiar API (`ui.Column`, `ui.Text`, …). Mobix keeps track of what you change and sends only that to its client over a small binary protocol; the client rebuilds only those widgets. Scrolling and animations run entirely in Flutter. The same client draws the desktop preview, Mobix Preview and the APK, so what you see while coding is what ships.
+* **On the phone, Python runs inside the APK**: the official CPython Android build from python.org (PEP 738), started by a tiny C bridge. `mobix build apk` copies the client, Python, your project and the Mobix runtime into `build/mobix-native`, and runs the Flutter Android build. There is no Flet and no third-party packager in the way.
+* **Three dependencies**: `watchdog` (live reload), `certifi` (HTTPS certificates) and `segno` (the QR code). Flet is an optional extra for the old renderer: `pip install "mobix[flet]"`, then `mobix build apk --flet` or `runserver --web`.
 * **Live reload is in-process.** A file watcher re-imports your project's modules and redraws the screens that are open in place, keeping the back stack, in tens of milliseconds. An error shows as a red screen with the traceback; fix and save, and it comes back.
 * **Why not write a new renderer now?** Flutter already gives native-speed UI; the time goes into what Python mobile frameworks lack: Django-style structure and batteries. Rust is planned only for hot paths where it measurably helps (it also has to be cross-compiled for Android, so it has to earn its place).
 

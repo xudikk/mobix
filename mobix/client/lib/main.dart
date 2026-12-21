@@ -85,7 +85,9 @@ class _PreviewAppState extends State<PreviewApp> {
   @override
   void initState() {
     super.initState();
-    _python.invokeMethod<String>('lastAddress').then((v) {
+    // A scanned QR code (mobix://IP:PORT) fills in the address; the user still taps Connect.
+    _python.invokeMethod<String>('linkAddress').then((link) async {
+      final v = link ?? await _python.invokeMethod<String>('lastAddress');
       if (v != null && mounted) setState(() => _field.text = v);
     });
   }

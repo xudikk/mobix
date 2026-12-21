@@ -110,6 +110,7 @@ def test_database_goes_to_the_phone_data_folder(project, monkeypatch, tmp_path):
 
 
 def test_build_writes_main_py(project):
+    pytest.importorskip("flet")
     from mobix.build import stage_project
 
     stage = stage_project(project)

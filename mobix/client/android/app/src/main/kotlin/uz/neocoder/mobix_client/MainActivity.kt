@@ -13,6 +13,10 @@ class MainActivity : FlutterActivity() {
                 "server" -> result.success(if (PythonRunner.bundled(this)) PythonRunner.start(this) else null)
                 // Mobix Preview (no Python inside): remember the computer's address between launches.
                 "lastAddress" -> result.success(getSharedPreferences("mobix", MODE_PRIVATE).getString("address", null))
+                // Opened from a mobix://IP:PORT link (the QR code of `mobix runserver --phone`).
+                "linkAddress" -> result.success(intent?.data?.let { u ->
+                    if (u.scheme == "mobix" && u.host != null) "${u.host}:${if (u.port > 0) u.port else 8550}" else null
+                })
                 "saveAddress" -> {
                     getSharedPreferences("mobix", MODE_PRIVATE).edit().putString("address", call.arguments as String?).apply()
                     result.success(null)

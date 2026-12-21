@@ -27,6 +27,20 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Mobix Preview only: the QR code of `mobix runserver --phone` (mobix://IP:PORT) opens it
+             with the computer's address filled in. Off in apps built with `mobix build apk`. -->
+        <activity-alias
+            android:name=".PreviewLink"
+            android:targetActivity=".MainActivity"
+            android:enabled="${mobixPreview}"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="mobix"/>
+            </intent-filter>
+        </activity-alias>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

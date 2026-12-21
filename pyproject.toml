@@ -20,13 +20,14 @@ classifiers = [
     "Topic :: Software Development :: User Interfaces",
 ]
 dependencies = [
-    "flet[all]==1.1.4",
     "watchdog>=4",
     "certifi",
     "segno>=1.5",
 ]
 
 [project.optional-dependencies]
+# The old renderer: `mobix runserver --web` and `mobix build apk --flet`.
+flet = ["flet[all]==1.1.4"]
 test = ["pytest>=8", "trove-classifiers"]
 
 [project.scripts]

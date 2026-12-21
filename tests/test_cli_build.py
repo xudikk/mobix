@@ -29,6 +29,7 @@ def test_generated_project_compiles(tmp_path):
 
 
 def test_stage_bundles_runtime(project):
+    pytest.importorskip("flet")
     stage = stage_project(project)
     assert (stage / "main.py").exists() and (stage / "mobix" / "app.py").exists()
     assert not (stage / "mobix" / "templates").exists()
@@ -43,6 +44,7 @@ def test_stage_bundles_runtime(project):
 
 
 def test_stage_keeps_flet_build_folder_between_builds(project):
+    pytest.importorskip("flet")
     stage = stage_project(project)
     marker = stage / "build" / "flutter" / "pubspec.yaml"   # Flet's generated Flutter project
     marker.parent.mkdir(parents=True)
@@ -58,29 +60,61 @@ def test_stage_keeps_flet_build_folder_between_builds(project):
     assert not marker.exists()                    # --clean starts over
 
 
-def test_toolchain_report(capsys, monkeypatch, tmp_path):
-    from mobix.build import print_toolchain, toolchain
+def test_toolchain_report(monkeypatch, tmp_path):
+    from mobix import toolchain
 
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
-    monkeypatch.delenv("ANDROID_HOME", raising=False)
-    monkeypatch.delenv("ANDROID_SDK_ROOT", raising=False)
-    monkeypatch.delenv("JAVA_HOME", raising=False)
+    for name in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "JAVA_HOME"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr("shutil.which", lambda name: None)
-    print_toolchain()
-    out = capsys.readouterr().out
-    assert "First build on this computer" in out and "This happens once" in out
-    import flet.version
-
-    (tmp_path / "flutter" / flet.version.flutter_version / "bin").mkdir(parents=True)
+    monkeypatch.setattr(toolchain, "_os", lambda: "linux")
+    assert [path for _, path, _ in toolchain.report()] == [None, None, None]
+    (tmp_path / "flutter" / toolchain.FLUTTER_VERSION / "bin" / "flutter").parent.mkdir(parents=True)
+    (tmp_path / "flutter" / toolchain.FLUTTER_VERSION / "bin" / "flutter").write_text("")
     (tmp_path / "Android" / "sdk" / "platform-tools").mkdir(parents=True)
-    (tmp_path / "java" / "jdk-17").mkdir(parents=True)
-    (tmp_path / ".gradle").mkdir()
-    assert all(path for _, path, _ in toolchain())
-    print_toolchain()
-    assert "First build" not in capsys.readouterr().out   # everything is there: nothing to download
+    (tmp_path / "java" / "jdk-17" / "bin").mkdir(parents=True)
+    (tmp_path / "java" / "jdk-17" / "bin" / "java").write_text("")
+    assert all(path for _, path, _ in toolchain.report())
+    env = toolchain.tool_env(tmp_path / "Android" / "sdk", tmp_path / "java" / "jdk-17")
+    assert env["ANDROID_HOME"].endswith("sdk") and env["JAVA_HOME"].endswith("jdk-17")
 
 
-@pytest.mark.skipif(not shutil.which("keytool"), reason="needs a JDK")
+def test_native_build_leaves_out_duplicates_and_tests(tmp_path):
+    from pathlib import Path
+
+    from mobix.build_native import _native_libs, _skip
+
+    for name in ("libpython3.14.so", "libpython3.so", "libcrypto.so", "libcrypto_python.so", "libz_extra.so"):
+        (tmp_path / name).write_text("")
+    assert [p.name for p in _native_libs(tmp_path)] == ["libcrypto_python.so", "libpython3.14.so", "libz_extra.so"]
+    assert _skip(Path("lib-dynload/_testcapi.cpython-314-x86_64-linux-android.so"))
+    assert _skip(Path("config-3.14-x86_64-linux-android/Makefile"))
+    assert _skip(Path("test/test_os.py")) and _skip(Path("tkinter/__init__.py"))
+    assert not _skip(Path("lib-dynload/_ssl.cpython-314-x86_64-linux-android.so"))
+    assert not _skip(Path("json/__init__.py"))
+
+
+def test_native_stage_app_zip(project, monkeypatch):
+    import zipfile
+
+    from mobix import build_native
+
+    monkeypatch.setattr(build_native.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
+    client = project / "build" / "client"
+    build_native.stage_app(project, client)
+    names = zipfile.ZipFile(client / "android/app/src/main/assets/mobix/app.zip").namelist()
+    assert "main.py" in names and "mobix/app.py" in names and "mobix/render/page.py" in names
+    assert not any(n.startswith(("mobix/client/", "mobix/templates/", "build/", "dist/")) for n in names)
+    assert not any(n.endswith((".jks", ".keystore")) for n in names)
+
+
+def test_client_sources_ship_with_mobix():
+    from mobix.build_native import client_source
+
+    src = client_source()
+    assert (src / "pubspec.yaml").exists() and (src / "android" / "app" / "src" / "main" / "cpp" / "mobixpy.c").exists()
+
 def test_keystore_password_never_written(project, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     secret = "test-only-pass-123"

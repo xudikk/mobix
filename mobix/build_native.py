@@ -32,7 +32,6 @@ from .conf import settings
 
 PYTHON_VERSION = os.environ.get("MOBIX_ANDROID_PYTHON", "3.14.11")
 ABIS = {"arm64-v8a": ("aarch64", "android-arm64"), "x86_64": ("x86_64", "android-x64")}
-FLUTTER_VERSION = "3.47.9"
 
 # Parts of the standard library an app never uses on a phone.
 STDLIB_SKIP = {"test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "pydoc_data", "venv",
@@ -173,22 +172,27 @@ def stage_app(project: Path, client: Path) -> None:
         _zip_tree(z, work, "site-packages")
 
 
-def flutter_cmd() -> str:
-    for c in (Path.home() / "flutter" / FLUTTER_VERSION / "bin" / "flutter", ):
-        if c.exists():
-            return str(c)
-    found = shutil.which("flutter")
-    if not found:
-        raise BuildError(f"Flutter {FLUTTER_VERSION} is needed for the native build: install it, or put it in "
-                         f"~/flutter/{FLUTTER_VERSION}.")
-    return found
-
-
 def build_native(project: Path, target: str = "apk", archs: list[str] | None = None,
-                 clean: bool = False) -> list[Path]:
-    archs = [a for a in (archs or ["arm64-v8a"]) if a in ABIS]
+                 clean: bool = False, sign: bool = True, universal: bool = False) -> list[Path]:
+    """Build an APK (to install) or an AAB (for Google Play) with Mobix's own client."""
+    import time
+
+    from .build import ask_password, signing_config
+
+    if target not in ("apk", "aab"):
+        raise BuildError(f"Unknown target '{target}'. Use 'apk' or 'aab'.")
+    wanted = archs or ["arm64-v8a"]
+    if "armeabi-v7a" in wanted:
+        print("  armeabi-v7a (old 32-bit phones) is left out: Python's official Android build has no 32-bit ARM.")
+    archs = [a for a in wanted if a in ABIS]
     if not archs:
         raise BuildError("Python's Android build exists for arm64-v8a and x86_64 only.")
+    from .toolchain import ToolchainError, ensure
+
+    try:
+        flutter, tool_env = ensure()
+    except ToolchainError as e:
+        raise BuildError(str(e)) from e
     stage = project / "build" / "mobix-native"
     client = stage / "client"
     if clean and stage.exists():
@@ -199,30 +203,49 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
     for abi in archs:
         stage_python(client, abi)
     stage_app(project, client)
-    flutter = flutter_cmd()
     platforms = ",".join(ABIS[a][1] for a in archs)
     name = settings.APP_ID.split(".")[-1]
     cmd = [flutter, "build", target, "--release", "--no-tree-shake-icons", "--target-platform", platforms,
            "--build-name", str(settings.VERSION), "--build-number", str(int(settings.BUILD_NUMBER)),
            "--android-project-arg", f"mobixAppId={settings.APP_ID}",
            "--android-project-arg", f"mobixAppName={settings.APP_NAME}"]
-    if target == "apk" and len(archs) > 1:
+    if target == "apk" and len(archs) > 1 and not universal:
         cmd.append("--split-per-abi")
-    print(f"  Building {settings.APP_NAME} {settings.VERSION} with Mobix's own client ({', '.join(archs)}) …")
-    subprocess.run([flutter, "pub", "get"], cwd=client, check=True)
-    if subprocess.run(cmd, cwd=client).returncode != 0:
-        raise BuildError("The Flutter build failed (see the output above).")
+    env = dict(tool_env)
+    cfg = signing_config(project) if sign else None
+    if cfg:
+        password = ask_password()
+        env.update({"MOBIX_SIGN_STORE": cfg["keystore"], "MOBIX_SIGN_ALIAS": cfg["alias"],
+                    "MOBIX_SIGN_PASSWORD": password})
+        print(f"  Signing with {cfg['keystore']}")
+    elif target == "aab":
+        print("  No upload key yet: Google Play needs the AAB signed with your key. Run 'mobix sign' first.")
+    else:
+        print("  No upload key yet: the APK gets a debug signature (fine for testing on your phone).")
+        print("  Run 'mobix sign' once to make a release key for Google Play.")
+    print(f"  Building {settings.APP_NAME} {settings.VERSION} ({target.upper()}, {', '.join(archs)}) …")
+    started = time.monotonic()
+    subprocess.run([flutter, "pub", "get"], cwd=client, check=True, env=env, stdout=subprocess.DEVNULL)
+    if subprocess.run(cmd, cwd=client, env=env).returncode != 0:
+        raise BuildError("The Flutter build failed (see the output above). 'mobix doctor' checks your setup.")
     out = client / "build" / "app" / "outputs"
     files = sorted(out.rglob(f"*-release.{target}"))
+    if not files:
+        raise BuildError(f"The build finished but no .{target} was found in {out}")
     dist = project / "dist"
     dist.mkdir(exist_ok=True)
     copied = []
     for f in files:
-        abi = next((a for a in ABIS if a in f.name), archs[0] if len(archs) == 1 else "universal")
-        dest = dist / f"{name}-{settings.VERSION}-native-{abi}.{target}"
+        abi = next((a for a in ABIS if a in f.name), None)
+        if target == "apk" and abi is None and len(archs) == 1:
+            abi = archs[0]
+        suffix = f"-{abi}" if target == "apk" and abi else ""
+        dest = dist / f"{name}-{settings.VERSION}{suffix}.{target}"
         shutil.copy2(f, dest)
         copied.append(dest)
         print(f"  ✔ {dest.relative_to(project)}  ({dest.stat().st_size / 1_000_000:.1f} MB)")
+    minutes, seconds = divmod(int(time.monotonic() - started), 60)
+    print(f"  Built in {minutes} min {seconds} s.")
     return copied
 
 

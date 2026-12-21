@@ -18,6 +18,7 @@ android {
         // `mobix build apk` passes the app's own id and name (settings.APP_ID / APP_NAME).
         applicationId = (project.findProperty("mobixAppId") as String?) ?: "uz.neocoder.mobix_client"
         manifestPlaceholders["appLabel"] = (project.findProperty("mobixAppName") as String?) ?: "Mobix"
+        manifestPlaceholders["mobixPreview"] = (project.findProperty("mobixPreview") as String?) ?: "false"
         minSdk = maxOf(24, flutter.minSdkVersion)   // CPython's Android build needs Android 7.0+
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
@@ -34,11 +35,23 @@ android {
         }
     }
 
+    // `mobix build` passes the app's upload key (made by `mobix sign`) through the environment;
+    // without one the APK gets a debug signature, fine for testing on a phone.
+    val keystore = System.getenv("MOBIX_SIGN_STORE")
+    signingConfigs {
+        if (keystore != null) {
+            create("mobix") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("MOBIX_SIGN_PASSWORD")
+                keyAlias = System.getenv("MOBIX_SIGN_ALIAS")
+                keyPassword = System.getenv("MOBIX_SIGN_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keystore != null) "mobix" else "debug")
         }
     }
 }

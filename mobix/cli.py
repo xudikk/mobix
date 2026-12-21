@@ -105,6 +105,9 @@ def print_phone_help(url: str) -> None:
     print("     Anyone on this Wi-Fi can open it while it runs: use it on your own network.\n")
 
 
+PREVIEW_APK = "https://github.com/xudikk/mobix/releases/download/v{version}/mobix-preview.apk"
+
+
 def cmd_runserver(args: argparse.Namespace) -> int:
     project = _enter_project(args.project)
     os.environ["MOBIX_DEV"] = "1"
@@ -122,11 +125,19 @@ def cmd_runserver(args: argparse.Namespace) -> int:
     elif args.web:
         os.environ["MOBIX_VIEW"] = "web"
         os.environ["MOBIX_PORT"] = str(args.port or 8550)
-    if not os.environ.get("MOBIX_RENDERER") and not phone and not args.web:
-        from . import _ft
-        if _ft.RENDERER == "flet":
-            from .render.server import ensure_client
-            if ensure_client() is not None:   # got Mobix's own client: start again with it
+    if args.web and not os.environ.get("MOBIX_RENDERER"):
+        import importlib.util
+        if importlib.util.find_spec("flet") is None:
+            raise SystemExit("  The browser preview (--web) still uses Flet: pip install 'mobix[flet]'.\n"
+                             "  For a phone, --phone with the Mobix Preview app needs nothing extra.")
+        os.environ["MOBIX_RENDERER"] = "flet"
+    if not os.environ.get("MOBIX_RENDERER"):
+        from .render.server import client_path, ensure_client
+        if client_path() is None:
+            if ensure_client() is None:
+                raise SystemExit("  Mobix's preview window could not be downloaded (see above). Check the internet "
+                                 "connection and run it again.")
+            if "mobix._ft" in sys.modules:   # chose Flet before the client was here: start again with it
                 import subprocess
                 os.environ["MOBIX_RENDERER"] = "native"
                 again = [sys.executable, *sys.argv] if sys.argv[0].endswith(".py") else \
@@ -142,8 +153,9 @@ def cmd_runserver(args: argparse.Namespace) -> int:
     if phone:
         from . import _ft
         if _ft.RENDERER == "native":
-            print(f"\n  \033[1m📱 On your phone\033[0m (same Wi-Fi as this computer) open the Mobix Preview app and "
-                  f"enter:  \033[1;36m{lan_ip()}:{os.environ['MOBIX_PORT']}\033[0m")
+            print(f"\n  \033[1m📱 On your phone\033[0m (same Wi-Fi as this computer) scan this with the camera, or open "
+                  f"Mobix Preview and enter:  \033[1;36m{lan_ip()}:{os.environ['MOBIX_PORT']}\033[0m")
+            print(f"     No Mobix Preview yet? Install it once: {PREVIEW_APK.format(version=__version__)}")
             try:
                 import segno
 
@@ -179,10 +191,11 @@ def cmd_migrate(args: argparse.Namespace) -> int:
 
 def cmd_build(args: argparse.Namespace) -> int:
     project = _enter_project(args.project)
-    if getattr(args, "native", False):
+    if not getattr(args, "flet", False):
         from .build_native import build_native
 
-        build_native(project, args.target, archs=args.arch or None, clean=args.clean)
+        build_native(project, args.target, archs=args.arch or None, clean=args.clean,
+                     sign=not args.debug_sign, universal=getattr(args, "universal", False))
         return 0
     from .build import build_android
 
@@ -427,10 +440,11 @@ def make_parser() -> argparse.ArgumentParser:
         else:
             s.set_defaults(debug_sign=False)
         s.add_argument("--arch", nargs="+", choices=["arm64-v8a", "armeabi-v7a", "x86_64"],
-                       help="CPU types (default: arm64-v8a armeabi-v7a)")
+                       help="CPU types (default: arm64-v8a; add x86_64 for emulators)")
         s.add_argument("--clean", action="store_true", help="throw away the last build and start over")
-        s.add_argument("--native", action="store_true",
-                       help="Mobix's own client and python.org's Android Python, no Flet (arm64-v8a, x86_64)")
+        s.add_argument("--native", action="store_true", help=argparse.SUPPRESS)  # the default since 0.7
+        s.add_argument("--flet", action="store_true",
+                       help="the old way, with Flet (pip install 'mobix[flet]'); also builds armeabi-v7a")
         s.add_argument("-v", "--verbose", action="store_true")
         s.add_argument("--project")
         s.set_defaults(func=cmd_build)

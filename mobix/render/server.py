@@ -108,7 +108,7 @@ def ensure_client(quiet: bool = False) -> Path | None:
                 exe.chmod(0o755)
     except Exception as exc:  # offline, or this version has no client yet: Flet draws the app instead
         if not quiet:
-            print(f"  (no download: {exc}; using the Flet renderer)", flush=True)
+            print(f"  (download failed: {exc})", flush=True)
         return None
     return client_path()
 
