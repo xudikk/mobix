@@ -652,7 +652,10 @@ Widget _gesture(Node n) {
 Widget _switch(BuildContext context, Node n, ThemeData theme) {
   final sw = Switch(
     value: n.b('value'),
-    activeTrackColor: parseColor(n['active_color'], theme),
+    activeThumbColor: parseColor(n['active_color'], theme),
+    activeTrackColor: parseColor(n['active_track_color'], theme),
+    inactiveThumbColor: parseColor(n['inactive_thumb_color'], theme),
+    inactiveTrackColor: parseColor(n['inactive_track_color'], theme),
     onChanged: n.disabled
         ? null
         : (v) {
@@ -755,6 +758,7 @@ class TextFieldNode extends StatefulWidget {
 class _TextFieldNodeState extends State<TextFieldNode> {
   late final TextEditingController _ctl;
   late final FocusNode _focus;
+  bool _reveal = false;
 
   Node get n => widget.node;
 
@@ -781,6 +785,11 @@ class _TextFieldNodeState extends State<TextFieldNode> {
     _ctl.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  String? _error() {
+    final e = n['error'] is String ? n.s('error') : n.s('error_text');
+    return (e == null || e.isEmpty) ? null : e;
   }
 
   TextInputType? _keyboard() {
@@ -817,7 +826,6 @@ class _TextFieldNodeState extends State<TextFieldNode> {
     final radius = parseRadius(n['border_radius']);
     final borderColor = parseColor(n['border_color'], theme);
     final focusedColor = parseColor(n['focused_border_color'], theme);
-    final borderWidth = n.d('border_width', 1)!;
     InputBorder? border;
     InputBorder? enabled;
     InputBorder? focused;
@@ -825,13 +833,16 @@ class _TextFieldNodeState extends State<TextFieldNode> {
       border = InputBorder.none;
     } else if (n['border'] == 'underline') {
       border = const UnderlineInputBorder();
-    } else if (radius != null || borderColor != null || focusedColor != null) {
+    } else if (radius != null || borderColor != null || focusedColor != null || n['border_width'] != null) {
       final r = radius ?? BorderRadius.circular(4);
-      border = OutlineInputBorder(borderRadius: r, borderSide: BorderSide(color: borderColor ?? theme.colorScheme.outline, width: borderWidth));
+      final w = n.d('border_width');
+      final side = w == 0 ? BorderSide.none : BorderSide(color: borderColor ?? const Color(0xFF000000), width: w ?? 1.0);
+      final fside = w == 0
+          ? BorderSide.none
+          : BorderSide(color: focusedColor ?? borderColor ?? theme.colorScheme.primary, width: n.d('focused_border_width') ?? w ?? 2.0);
+      border = OutlineInputBorder(borderRadius: r, borderSide: side);
       enabled = border;
-      focused = OutlineInputBorder(
-          borderRadius: r,
-          borderSide: BorderSide(color: focusedColor ?? theme.colorScheme.primary, width: n.d('focused_border_width', 2)!));
+      focused = OutlineInputBorder(borderRadius: r, borderSide: fside);
     }
     final password = n.b('password');
     final multiline = n.b('multiline');
@@ -841,7 +852,7 @@ class _TextFieldNodeState extends State<TextFieldNode> {
       controller: _ctl,
       focusNode: _focus,
       enabled: !n.disabled,
-      obscureText: password,
+      obscureText: password && !_reveal,
       keyboardType: multiline ? TextInputType.multiline : _keyboard(),
       maxLines: multiline ? n.i('max_lines') : 1,
       minLines: multiline ? n.i('min_lines') : null,
@@ -854,12 +865,20 @@ class _TextFieldNodeState extends State<TextFieldNode> {
       decoration: InputDecoration(
         labelText: n.s('label'),
         hintText: n.s('hint_text'),
-        helperText: n.s('helper_text'),
-        errorText: (n.s('error_text') ?? '').isEmpty ? null : n.s('error_text'),
-        prefixIcon: prefixIcon != null ? Icon(prefixIcon) : childOf(n, 'prefix'),
-        suffixIcon: suffixIcon != null ? Icon(suffixIcon) : childOf(n, 'suffix'),
-        prefixText: n.s('prefix_text'),
-        suffixText: n.s('suffix_text'),
+        helperText: n['helper'] is String ? n.s('helper') : n.s('helper_text'),
+        errorText: _error(),
+        prefixIcon: prefixIcon != null ? Icon(prefixIcon) : null,
+        prefix: childOf(n, 'prefix'),
+        suffixIcon: password && n.b('can_reveal_password')
+            ? IconButton(
+                icon: Icon(_reveal ? Icons.visibility_off : Icons.visibility),
+                onPressed: () => setState(() => _reveal = !_reveal))
+            : suffixIcon != null
+                ? Icon(suffixIcon)
+                : null,
+        suffix: childOf(n, 'suffix'),
+        prefixText: n['prefix'] is String ? n.s('prefix') : n.s('prefix_text'),
+        suffixText: n['suffix'] is String ? n.s('suffix') : n.s('suffix_text'),
         filled: n['filled'] is bool ? n['filled'] : null,
         fillColor: parseColor(n['fill_color'] ?? n['bgcolor'], theme),
         contentPadding: parseInsets(n['content_padding']),

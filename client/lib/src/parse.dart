@@ -219,6 +219,7 @@ Offset? parseOffset(dynamic v) {
 BorderSide parseSide(dynamic v, ThemeData theme, [Color defaultColor = Colors.black]) {
   if (v is! Map) return BorderSide.none;
   final w = toD(v['width'], 1)!;
+  if (w == 0) return BorderSide.none;
   return BorderSide(
     width: w,
     color: parseColor(v['color'], theme, defaultColor)!,

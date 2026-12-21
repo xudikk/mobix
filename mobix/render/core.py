@@ -211,7 +211,7 @@ class Event:
         self.page = control.page
         if isinstance(data, dict):
             for k, v in data.items():
-                if isinstance(k, str) and not hasattr(self, k):
+                if isinstance(k, str) and k not in self.__dict__:
                     setattr(self, k, v)
 
     def __getattr__(self, name: str) -> Any:

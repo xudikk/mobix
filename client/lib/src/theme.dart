@@ -314,7 +314,7 @@ ThemeData buildTheme(dynamic value, Brightness brightness) {
       inputDecorationTheme: t.inputDecorationTheme.copyWith(
         filled: idt['filled'] is bool ? idt['filled'] : null,
         fillColor: parseColor(idt['fill_color'], t),
-        border: parseInputBorder(idt['border'], t),
+        border: _themeInputBorder(idt['border'], t),
         contentPadding: parseInsets(idt['content_padding']),
         isDense: idt['dense'] is bool ? idt['dense'] : null,
         hintStyle: parseTextStyle(idt['hint_style'], t),
@@ -335,4 +335,28 @@ InputBorder? parseInputBorder(dynamic v, ThemeData t) {
       borderSide: side,
       borderRadius: parseRadius(v['border_radius'], const BorderRadius.all(Radius.circular(4)))!,
       gapPadding: toD(v['gap_padding'], 4)!);
+}
+
+/// The theme's field border: its shape at rest, the accent when focused, red on errors.
+InputBorder? _themeInputBorder(dynamic v, ThemeData t) {
+  final shape = parseInputBorder(v, t);
+  if (shape == null) return null;
+  final rest = v is Map && v['side'] is Map ? parseSide(v['side'], t) : null;
+  final cs = t.colorScheme;
+  final outline = shape is OutlineInputBorder;
+  return WidgetStateInputBorder.resolveWith((states) {
+    BorderSide side;
+    if (states.contains(WidgetState.disabled)) {
+      side = BorderSide(color: cs.onSurface.withValues(alpha: outline ? 0.12 : 0.38));
+    } else if (states.contains(WidgetState.error)) {
+      side = states.contains(WidgetState.focused) ? BorderSide(color: cs.error, width: 2.0) : BorderSide(color: cs.error);
+    } else if (states.contains(WidgetState.focused)) {
+      side = BorderSide(color: cs.primary, width: 2.0);
+    } else if (states.contains(WidgetState.hovered)) {
+      side = BorderSide(color: cs.onSurface);
+    } else {
+      side = rest ?? BorderSide(color: outline ? cs.outline : cs.onSurfaceVariant);
+    }
+    return shape.copyWith(borderSide: side);
+  });
 }
