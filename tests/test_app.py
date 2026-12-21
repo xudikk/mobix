@@ -2,7 +2,7 @@
 
 import time
 
-import flet as ft
+from mobix import _ft as ft
 
 from mobix.app import MobixApp
 from mobix.dev import Reloader, _relevant

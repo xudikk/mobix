@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-import flet as ft
+from . import _ft as ft
 
 if TYPE_CHECKING:
     from .app import MobixApp

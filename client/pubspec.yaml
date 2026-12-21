@@ -1,0 +1,21 @@
+name: mobix_client
+description: "Mobix's Flutter client: draws a Mobix app that Python describes."
+publish_to: 'none'
+version: 0.7.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.6.0
+  window_manager: ^0.5.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

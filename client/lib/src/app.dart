@@ -1,0 +1,346 @@
+// The app shell: connection to Python, theme, screens (views), dialogs, keys and the window.
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'build.dart';
+import 'node.dart';
+import 'parse.dart';
+import 'theme.dart';
+import 'wire.dart';
+import 'window.dart';
+
+class Connection {
+  final String host;
+  final int port;
+  Socket? _socket;
+  final _buffer = BytesBuilder(copy: false);
+  Uint8List _pending = Uint8List(0);
+  void Function(dynamic msg)? onMessage;
+  void Function()? onClosed;
+
+  Connection(this.host, this.port);
+
+  Future<void> open() async {
+    _socket = await Socket.connect(host, port);
+    _socket!.setOption(SocketOption.tcpNoDelay, true);
+    _socket!.listen(_data, onDone: () => onClosed?.call(), onError: (_) => onClosed?.call());
+  }
+
+  void _data(Uint8List chunk) {
+    _buffer.add(_pending);
+    _buffer.add(chunk);
+    var bytes = _buffer.takeBytes();
+    var at = 0;
+    while (bytes.length - at >= 4) {
+      final n = ByteData.sublistView(bytes, at, at + 4).getUint32(0);
+      if (bytes.length - at - 4 < n) break;
+      final msg = decode(Uint8List.sublistView(bytes, at + 4, at + 4 + n));
+      at += 4 + n;
+      onMessage?.call(msg);
+    }
+    _pending = at == 0 ? bytes : Uint8List.fromList(Uint8List.sublistView(bytes, at));
+  }
+
+  void send(dynamic msg) => _socket?.add(frame(msg));
+}
+
+class MobixClient extends StatefulWidget {
+  final Connection connection;
+  final WindowSync window;
+  const MobixClient({super.key, required this.connection, required this.window});
+
+  @override
+  State<MobixClient> createState() => _MobixClientState();
+}
+
+class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
+  late final Store store = Store(widget.connection.send);
+  final _navigator = GlobalKey<NavigatorState>();
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  final Set<int> _shownDialogs = {};
+  final Map<int, Route> _dialogRoutes = {};
+  final Set<String> _loadedFonts = {};
+  Node? _watchedPage;
+  Node? _watchedWindow;
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_onKey);
+    widget.connection.onMessage = _onMessage;
+    widget.connection.onClosed = () => exit(0);
+    store.addListener(_pageDefined);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  void _onMessage(dynamic msg) {
+    if (msg is! List || msg.isEmpty) return;
+    switch (msg[0]) {
+      case 'p':
+        store.applyPatch(msg[1] as List, msg[2] as List, msg[3] as List);
+        break;
+      case 'c':
+        final node = store.nodes[msg[1]];
+        final args = msg.length > 3 && msg[3] is Map ? Map<String, dynamic>.from(msg[3]) : <String, dynamic>{};
+        if (node?.type == 'window') {
+          widget.window.method(msg[2] as String);
+        } else {
+          node?.invoke(msg[2] as String, args);
+        }
+        break;
+    }
+  }
+
+  void _pageDefined() {
+    final page = store.page;
+    if (page == null) return;
+    if (!identical(page, _watchedPage)) {
+      _watchedPage?.removeListener(_pageChanged);
+      _watchedPage = page;
+      page.addListener(_pageChanged);
+    }
+    _pageChanged();
+  }
+
+  Future<void> _pageChanged() async {
+    final page = store.page;
+    if (page == null) return;
+    final win = page.child('window');
+    if (!identical(win, _watchedWindow)) {
+      _watchedWindow?.removeListener(_windowChanged);
+      _watchedWindow = win;
+      win?.addListener(_windowChanged);
+    }
+    assetsDir = page.s('assets_dir', assetsDir)!;
+    await _loadFonts(page);
+    await widget.window.apply(page);
+    if (mounted) setState(() => _ready = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncDialogs();
+      widget.window.show();
+    });
+  }
+
+  void _windowChanged() => widget.window.apply(store.page);
+
+  Future<void> _loadFonts(Node page) async {
+    final fonts = page['fonts'];
+    if (fonts is! Map) return;
+    for (final e in fonts.entries) {
+      final key = '${e.key}=${e.value}';
+      if (_loadedFonts.contains(key)) continue;
+      _loadedFonts.add(key);
+      try {
+        final src = e.value.toString();
+        Uint8List bytes;
+        if (src.startsWith('http')) {
+          final client = HttpClient();
+          final req = await client.getUrl(Uri.parse(src));
+          final res = await req.close();
+          bytes = Uint8List.fromList(await res.expand((x) => x).toList());
+        } else {
+          final path = File(src).isAbsolute ? src : '$assetsDir/$src';
+          bytes = await File(path).readAsBytes();
+        }
+        final loader = FontLoader(e.key.toString())..addFont(Future.value(ByteData.sublistView(bytes)));
+        await loader.load();
+      } catch (err) {
+        debugPrint('Font ${e.key} not loaded: $err');
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- dialogs
+  void _syncDialogs() {
+    final page = store.page;
+    if (page == null) return;
+    for (final d in page.children('dialogs')) {
+      final open = d['open'] == true;
+      if (open && !_shownDialogs.contains(d.id)) {
+        _shownDialogs.add(d.id);
+        _show(d);
+      } else if (!open && _shownDialogs.contains(d.id)) {
+        _shownDialogs.remove(d.id);
+        final route = _dialogRoutes.remove(d.id);
+        if (route != null && route.isActive) _navigator.currentState?.removeRoute(route);
+        if (d.type == 'snackbar') _messenger.currentState?.hideCurrentSnackBar();
+      }
+    }
+  }
+
+  void _show(Node d) {
+    final ctx = _navigator.currentContext;
+    if (ctx == null) return;
+    final theme = Theme.of(ctx);
+    if (d.type == 'snackbar') {
+      final ctl = _messenger.currentState?.showSnackBar(SnackBar(
+        content: childOf(d, 'content') ?? const SizedBox.shrink(),
+        duration: Duration(milliseconds: d.i('duration', 4000)!),
+        backgroundColor: parseColor(d['bgcolor'], theme),
+        behavior: d['behavior'] == 'floating' ? SnackBarBehavior.floating : null,
+        action: d['action'] != null
+            ? SnackBarAction(label: d.s('action')!, onPressed: () => d.fire('action'))
+            : null,
+      ));
+      ctl?.closed.then((_) {
+        _shownDialogs.remove(d.id);
+        d.fire('dismiss');
+      });
+      return;
+    }
+    final route = DialogRoute(
+      context: ctx,
+      barrierDismissible: !d.b('modal'),
+      builder: (_) => AlertDialog(
+        title: childOf(d, 'title'),
+        content: childOf(d, 'content'),
+        actions: childrenOf(d, 'actions'),
+        backgroundColor: parseColor(d['bgcolor'], theme),
+      ),
+    );
+    _dialogRoutes[d.id] = route;
+    _navigator.currentState?.push(route).then((_) {
+      _dialogRoutes.remove(d.id);
+      if (_shownDialogs.remove(d.id)) d.fire('dismiss');
+    });
+  }
+
+  // ---------------------------------------------------------------- keys, brightness
+  bool _onKey(KeyEvent e) {
+    final page = store.page;
+    if (page == null || e is! KeyDownEvent || !page.has('keyboard_event')) return false;
+    final kb = HardwareKeyboard.instance;
+    page.fire('keyboard_event', {
+      'key': e.logicalKey.keyLabel.isNotEmpty ? e.logicalKey.keyLabel : e.logicalKey.debugName,
+      'shift': kb.isShiftPressed,
+      'ctrl': kb.isControlPressed,
+      'alt': kb.isAltPressed,
+      'meta': kb.isMetaPressed,
+    });
+    return false;
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    final b = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    store.page?.fire('platform_brightness_change', b == Brightness.dark ? 'dark' : 'light');
+    setState(() {});
+  }
+
+  // ---------------------------------------------------------------- build
+  ThemeMode _mode(dynamic v) => v == 'light'
+      ? ThemeMode.light
+      : v == 'dark'
+          ? ThemeMode.dark
+          : ThemeMode.system;
+
+  @override
+  Widget build(BuildContext context) {
+    final page = store.page;
+    if (!_ready || page == null) return const SizedBox.shrink();
+    final light = buildTheme(page['theme'], Brightness.light);
+    final dark = buildTheme(page['dark_theme'] ?? page['theme'], Brightness.dark);
+    final views = page.children('views');
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: page.s('title', 'Mobix')!,
+      theme: light,
+      darkTheme: dark,
+      themeMode: _mode(page['theme_mode']),
+      color: Colors.transparent,
+      scaffoldMessengerKey: _messenger,
+      home: views.isEmpty
+          ? const SizedBox.shrink()
+          : Navigator(
+              key: _navigator,
+              pages: [for (final v in views) MaterialPage(key: ValueKey('view-${v.id}'), child: ViewNode(v))],
+              onPopPage: (route, result) {
+                page.fire('view_pop', null);
+                return false;
+              },
+            ),
+    );
+  }
+}
+
+/// One screen: Scaffold with app bar, body column, bottom bar and floating button.
+class ViewNode extends StatefulWidget {
+  final Node node;
+  const ViewNode(this.node, {super.key});
+
+  @override
+  State<ViewNode> createState() => _ViewNodeState();
+}
+
+class _ViewNodeState extends State<ViewNode> {
+  @override
+  void initState() {
+    super.initState();
+    widget.node.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(ViewNode old) {
+    super.didUpdateWidget(old);
+    if (old.node != widget.node) {
+      old.node.removeListener(_changed);
+      widget.node.addListener(_changed);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.node.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.node;
+    final theme = Theme.of(context);
+    Widget body = Column(
+      mainAxisAlignment: parseMainAxis(n['vertical_alignment']),
+      crossAxisAlignment: parseCrossAxis(n['horizontal_alignment']),
+      spacing: n.d('spacing', 10)!,
+      children: flexChildren(n, 'controls'),
+    );
+    final scroll = n['scroll'];
+    if (scroll != null) {
+      body = SingleChildScrollView(child: body);
+      if (scroll == 'hidden') {
+        body = ScrollConfiguration(behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false), child: body);
+      } else if (scroll == 'always') {
+        body = Scrollbar(thumbVisibility: true, child: body);
+      }
+    }
+    Widget result = Scaffold(
+      backgroundColor: parseColor(n['bgcolor'], theme) ?? theme.scaffoldBackgroundColor,
+      appBar: nodeAppBar(n.child('appbar')),
+      body: SizedBox.expand(child: Container(padding: parseInsets(n['padding'], const EdgeInsets.all(10)), child: body)),
+      bottomNavigationBar: childOf(n, 'navigation_bar') ?? childOf(n, 'bottom_appbar'),
+      floatingActionButton: childOf(n, 'floating_action_button'),
+      drawer: childOf(n, 'drawer'),
+      endDrawer: childOf(n, 'end_drawer'),
+    );
+    final deco = parseBoxDecoration(n['decoration'], theme);
+    if (deco != null) result = Container(decoration: deco, child: result);
+    return result;
+  }
+}

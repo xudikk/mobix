@@ -33,7 +33,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, Callable
 
-import flet as ft
+from . import _ft as ft
 
 
 @dataclass(frozen=True)

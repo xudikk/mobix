@@ -2,7 +2,7 @@
 
 import sys
 
-import flet as ft
+from mobix import _ft as ft
 import pytest
 
 from mobix import db, i18n

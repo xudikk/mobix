@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import flet as _ft
+from . import _ft
 
 
 _MOTION = {"Appear", "Stagger", "Pressable", "Skeleton", "SkeletonList", "SkeletonCard", "Deferred", "Hero"}

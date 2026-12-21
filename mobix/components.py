@@ -11,7 +11,7 @@ import asyncio
 import hashlib
 from typing import Any, Callable, Iterable
 
-import flet as ft
+from . import _ft as ft
 
 from . import theme
 from .motion import Pressable

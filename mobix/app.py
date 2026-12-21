@@ -9,7 +9,7 @@ import sys
 import traceback
 from typing import Any
 
-import flet as ft
+from . import _ft as ft
 
 from . import db, motion, theme
 from .conf import settings
@@ -457,6 +457,12 @@ def run(dev: bool | None = None) -> None:
     host = os.environ.get("MOBIX_HOST") or None
     assets = os.path.join(project, "assets")
     assets_dir = assets if os.path.isdir(assets) else "assets"
+    if ft.RENDERER == "native":
+        if mode in ("web", "phone"):
+            raise SystemExit("Mobix's own client doesn't serve phones over Wi-Fi yet: "
+                             "run with MOBIX_RENDERER=flet for --phone and --web.")
+        ft.run(main, port=port, host=host, assets_dir=assets_dir)
+        return
     view = ft.AppView.FLET_APP
     if mode == "web":
         view = ft.AppView.WEB_BROWSER

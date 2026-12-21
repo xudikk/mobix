@@ -29,7 +29,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
-import flet as ft
+from . import _ft as ft
 
 from .i18n import gettext as _
 from . import db

@@ -1,6 +1,6 @@
 """The design system: themes, components, motion and the new templates."""
 
-import flet as ft
+from mobix import _ft as ft
 import pytest
 
 from mobix import db, i18n, theme, ui

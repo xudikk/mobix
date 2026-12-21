@@ -13,8 +13,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
-import flet as ft
-import flet.canvas as cv
+from . import _ft as ft
+from ._ft import canvas as cv
 
 from . import theme
 

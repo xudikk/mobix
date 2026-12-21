@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-import flet as ft
+from . import _ft as ft
 
 FONTS_DIR = Path(__file__).parent / "fonts"
 

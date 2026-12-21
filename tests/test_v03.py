@@ -4,7 +4,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-import flet as ft
+from mobix import _ft as ft
 import pytest
 
 from mobix import db, http, i18n, storage

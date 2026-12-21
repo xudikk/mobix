@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Callable
 
-import flet as ft
+from . import _ft as ft
 
 EASE = ft.AnimationCurve.EASE_OUT_CUBIC
 _pending: list[tuple[ft.Container, float]] = []

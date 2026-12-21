@@ -24,7 +24,7 @@ import datetime as _dt
 import functools
 from typing import Any, Callable
 
-import flet as ft
+from . import _ft as ft
 
 from .i18n import gettext as _
 from . import db, forms
