@@ -55,7 +55,7 @@ object PythonRunner {
         return address
     }
 
-    /** Copies assets/mobix/*.zip to files/mobix/<version>/ the first time this version runs. */
+    /** Copies the zips in assets/mobix to files/mobix/<version> the first time this version runs. */
     private fun unpack(context: Context): File {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         @Suppress("DEPRECATION")
