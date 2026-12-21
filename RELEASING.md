@@ -29,5 +29,8 @@ Releases are published by `.github/workflows/release.yml` with PyPI
    builds the wheel and sdist, checks them, installs the wheel in a clean
    environment, and publishes to PyPI.
 
-Or on GitHub: Releases → Draft a new release → tag `vX.Y.Z` on `main` → Publish release.
+**Since 0.7, publish a GitHub Release** (not only the tag): Releases → Draft a new release →
+tag `vX.Y.Z` on `main` → Publish release. Publishing it runs `client.yml`, which attaches
+Mobix's preview window for Linux, Windows and macOS and `mobix-preview.apk` to the release.
+`mobix runserver` downloads the window from there, so a version without them has no preview.
 A version number can be uploaded to PyPI only once, so every release needs a new version.

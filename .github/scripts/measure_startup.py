@@ -63,7 +63,7 @@ def one_run(work: Path, n: int) -> float | None:
     start = next((i for i, d in enumerate(from_launcher) if d > 4), None)
     if start is None:
         return None
-    ready = next((i for i in range(start, len(imgs)) if to_ready[i] < 4), None)
+    ready = next((i for i in range(start, len(imgs)) if to_ready[i] < 10), None)
     if ready is None:
         return None
     return (ready - start) / FPS

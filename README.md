@@ -442,7 +442,7 @@ def feedback(request):
 * **On the phone, Python runs inside the APK**: the official CPython Android build from python.org (PEP 738), started by a tiny C bridge. `mobix build apk` copies the client, Python, your project and the Mobix runtime into `build/mobix-native`, and runs the Flutter Android build. There is no Flet and no third-party packager in the way.
 * **Three dependencies**: `watchdog` (live reload), `certifi` (HTTPS certificates) and `segno` (the QR code). Flet is an optional extra for the old renderer: `pip install "mobix[flet]"`, then `mobix build apk --flet` or `runserver --web`.
 * **Live reload is in-process.** A file watcher re-imports your project's modules and redraws the screens that are open in place, keeping the back stack, in tens of milliseconds. An error shows as a red screen with the traceback; fix and save, and it comes back.
-* **Why not write a new renderer now?** Flutter already gives native-speed UI; the time goes into what Python mobile frameworks lack: Django-style structure and batteries. Rust is planned only for hot paths where it measurably helps (it also has to be cross-compiled for Android, so it has to earn its place).
+* **Why Flutter and not a Rust renderer?** Flutter's engine already draws at native speed and is what makes the apps look good; what was slow was the layer between Python and Flutter, and that is now Mobix's own. Rust is planned only for hot paths where it measurably helps (it also has to be cross-compiled for Android, so it has to earn its place).
 
 ## Speed
 
@@ -464,22 +464,26 @@ Where it came from: SQLite in WAL mode with `synchronous=NORMAL`, transactions, 
 
 ## App size
 
-Measured on the generated Notes app (CI, December 2026):
+The shop template, built both ways in CI and run in the same Android emulator (Pixel 6, Android 14, December 2026; [`native-apk.yml`](https://github.com/xudikk/mobix/blob/main/.github/workflows/native-apk.yml)):
 
-| File | Size |
-|---|---|
-| `notes-…-arm64-v8a.apk` (modern phones) | **56.5 MB** |
-| `notes-…-armeabi-v7a.apk` (old 32-bit phones) | 48.3 MB |
-| `notes-….aab` (Google Play; each phone downloads only its part) | 72.0 MB |
-| one universal APK for all CPUs (before Mobix's defaults) | 144.8 MB |
+| | Mobix 0.7 (own client) | 0.6 (Flet) |
+|---|---|---|
+| `shop-…-arm64-v8a.apk` (phones) | **37.3 MB** | 57.5 MB |
+| `shop-…-x86_64.apk` (emulators) | 38.9 MB | 59.5 MB |
+| Memory of the running app (PSS) | **109 MB** | 164 MB |
+| Start to first screen, later launches (median) | **5.0 s** | 6.9 s |
+| First launch after install | **6.1 s** | 7.8 s |
+| Python packages installed with `pip install mobix` | **4** (mobix, watchdog, certifi, segno) | 55 |
 
-What fills the arm64 APK (compressed): the Flutter UI code compiled for the phone ~15 MB, the Flutter engine ~12 MB, the Python interpreter and its native modules ~17 MB (OpenSSL, SQLite, zstd, codecs…), the Python standard library ~4 MB, your app plus Mobix and Flet ~2 MB. A Kotlin app is a few MB and a plain Flutter app about 10 MB: an embedded Python costs space. Trimming the interpreter's unused native modules and a leaner Flutter shell are on the roadmap.
+What fills the arm64 APK (compressed): the Flutter engine ~11.8 MB, Mobix's client compiled for the phone ~6.5 MB, the Python interpreter ~5.9 MB and its OpenSSL and SQLite ~6.7 MB, the Python standard library ~4.7 MB, your app plus Mobix ~0.7 MB. Python is python.org's own Android build (3.14); it exists for 64-bit phones (arm64-v8a) and emulators (x86_64), not for old 32-bit phones. A Kotlin app is a few MB and a plain Flutter app about 10 MB: an embedded Python costs space.
+
+The emulator in CI has no graphics card, so every start there is slow; on a phone both are faster (not measured on a real phone yet). Start-up is read from a screen recording of each launch, the same way for both. `mobix build aab` makes the Google Play bundle (about 29 MB for the Notes app).
 
 ## Build time
 
-The **first build on a computer downloads the build tools once**: Flutter (about 1 GB), the Android SDK (about 1 GB) and Java 17 (about 200 MB), plus Gradle's packages. On a slow connection that can take an hour. They are kept in your home folder (`~/flutter/<version>`, `~/Android/sdk` or Android Studio's SDK, `~/java`, `~/.gradle`) and shared by every Mobix project, so **later builds download nothing**. If you already have Flutter of the same version on your PATH, or the Android SDK in `ANDROID_HOME`, they are used as they are. `mobix doctor` shows what is already there.
+The **first build on a computer downloads the build tools once**: Flutter (about 1 GB), the Android SDK (about 1 GB) and Java 17 (about 200 MB), plus Gradle's packages. On a slow connection that can take an hour. Android's SDK licenses are shown in the terminal the first time, for you to accept. The tools are kept in your home folder (`~/flutter/3.47.9`, `~/Android/sdk` or Android Studio's SDK, `~/java`, `~/.gradle`, and Python's Android build in `~/.mobix/python-android`) and shared by every Mobix project, so **later builds download nothing**. If you already have Flutter of the same version on your PATH, or the Android SDK in `ANDROID_HOME`, they are used as they are. `mobix doctor` shows what is already there.
 
-Each project also keeps its last build in `build/mobix-stage/build`, so the next `mobix build apk` only redoes what changed instead of building the whole Flutter app again. `mobix build apk --clean` throws that away and starts over. Before building, Mobix prints which tools it found and which it will download.
+Each project also keeps its last build in `build/mobix-native`, so the next `mobix build apk` only redoes what changed (about 10 seconds after an edit in CI) instead of building the whole Flutter app again. `mobix build apk --clean` throws that away and starts over. Before building, Mobix prints which tools it found and which it will download.
 
 ## Signing
 
@@ -492,16 +496,17 @@ The key lives in your home folder, not in the project, so it never ends up in gi
 
 ## What works today
 
-Tested (`pytest`, 97 tests) and run for real:
+Tested (`pytest`, 108 tests) and run for real:
 
 - `mobix new` and `startapp` in Django's layout, `python manage.py` commands, every template's own `tests.py`, routing, navigation, the ORM and auto-migration
 - `mobix runserver` in a real Flutter desktop window: navigation with sliding screens, tabs, refresh in place, and hot reload in ~30 ms
 - every template in all four themes, light and dark, in the real preview window (the screenshots above); switching the theme, light/dark and the language live by clicking in the window
-- `mobix runserver --phone`: the app served over the network with the QR code; the desktop window connected to that server like a phone does (a phone's browser itself was not tested here)
+- `mobix runserver --phone`: the app served over the network with the QR code; two clients connected to it at once, like a phone and the window (Mobix Preview on a real phone was not tested here)
+- the APK with Mobix's own client and python.org's Python, built in CI and opened in an Android emulator, screen for screen like the Flet build
 - the admin website: sign-in, search, filters, add, edit, delete, CSRF and Host checks, over real HTTP
 - `mobix sign` key creation (password via environment only)
 - sign up, log in, log out and password rules in the real preview window; throttling in tests
-- `mobix build apk` and `mobix build aab`: built by the CI workflow on every push ([`ci.yml`](https://github.com/xudikk/mobix/blob/main/.github/workflows/ci.yml), artifact `mobix-notes-sample`, sizes in the run summary)
+- `mobix build apk` and `mobix build aab`: built by the CI workflow on every push, with Flutter downloaded by Mobix itself ([`ci.yml`](https://github.com/xudikk/mobix/blob/main/.github/workflows/ci.yml), artifact `mobix-notes-sample`)
 
 Not yet: iOS, push notifications.
 
@@ -512,14 +517,14 @@ Not yet: iOS, push notifications.
 3. **0.3 – Speed and building blocks**: faster ORM and start-up, transactions, bulk writes, indexes, HTTP client, storage, tabs, i18n.
 4. **0.4 – Templates**: six project templates, `startapp`, phone-shaped preview, Material 3 defaults.
 5. **0.5 – Feels like a phone**: screens slide in and out, refresh in place, `runserver --phone` over Wi-Fi, the admin as a website.
-6. **0.6 – Design** (this): four themes with light and dark, bundled fonts, transitions and entrance animations, skeletons, 30+ themed components with charts, shop, chat, finance and news templates, a documentation site.
-7. **0.7 – Data**: real migrations (rename/remove columns), sync with a REST/Django backend.
-8. **0.8 – Smaller and faster**: trim the embedded Python's unused native modules, a leaner Flutter shell, Rust only where profiling shows computation is the bottleneck.
-9. **0.9 – Devices**: a Mobix companion app for Android (runserver without the browser), push notifications, camera, location.
+6. **0.6 – Design**: four themes with light and dark, bundled fonts, transitions and entrance animations, skeletons, 30+ themed components with charts, shop, chat, finance and news templates, a documentation site.
+7. **0.7 – Own client** (this): Mobix draws with its own Flutter client and protocol instead of Flet, python.org's Python in the APK, Mobix Preview for phones, 4 packages instead of 55, smaller and lighter APKs.
+8. **0.8 – Data**: real migrations (rename/remove columns), sync with a REST/Django backend.
+9. **0.9 – Devices**: push notifications, camera, location; the browser preview on the own client; Rust only where profiling shows computation is the bottleneck.
 
 ## Compared with
 
-- **Flet**: Mobix is built on Flet's Flutter bindings and adds the project structure, routing, ORM, live in-place reload and the build/sign workflow.
+- **Flet**: Mobix keeps Flet's Python widget API, so Flet code and docs carry over, but draws with its own client and builds with python.org's Python; it adds the project structure, routing, ORM, live in-place reload and the build/sign workflow. Mobix 0.6 and earlier ran on Flet, and `mobix[flet]` still can.
 - **Kivy**: Mobix uses Flutter's native-looking widgets instead of its own canvas.
 - **BeeWare / Briefcase**: native platform widgets; Mobix favours one Flutter UI everywhere and a Django-like layout.
 
