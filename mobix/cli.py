@@ -488,7 +488,23 @@ def execute_from_command_line(argv: list[str] | None = None) -> None:
     sys.exit(main(argv[1:]))
 
 
+def _safe_output() -> None:
+    """Never crash on a character the terminal can't show (✔, 📱, box lines).
+
+    A Windows console or pipe in an old code page (cp866 on Russian Windows, cp1252) used to stop
+    `mobix new` with UnicodeEncodeError; now such a character prints as "?".
+    """
+    for stream in (sys.stdout, sys.stderr):
+        enc = (getattr(stream, "encoding", "") or "").lower().replace("-", "")
+        if enc != "utf8" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(errors="replace")
+            except (ValueError, OSError):
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _safe_output()
     args = make_parser().parse_args(argv)
     try:
         return args.func(args)
