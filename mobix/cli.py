@@ -122,6 +122,16 @@ def cmd_runserver(args: argparse.Namespace) -> int:
     elif args.web:
         os.environ["MOBIX_VIEW"] = "web"
         os.environ["MOBIX_PORT"] = str(args.port or 8550)
+    if not os.environ.get("MOBIX_RENDERER") and not phone and not args.web:
+        from . import _ft
+        if _ft.RENDERER == "flet":
+            from .render.server import ensure_client
+            if ensure_client() is not None:   # got Mobix's own client: start again with it
+                import subprocess
+                os.environ["MOBIX_RENDERER"] = "native"
+                again = [sys.executable, *sys.argv] if sys.argv[0].endswith(".py") else \
+                    [sys.executable, "-m", "mobix", *sys.argv[1:]]
+                return subprocess.call(again)
     from .conf import settings
 
     print(BANNER.format(version=__version__))

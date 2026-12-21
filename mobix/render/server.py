@@ -15,7 +15,6 @@ import platform
 import shutil
 import struct
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any, Callable
 
@@ -52,6 +51,66 @@ def client_path() -> Path | None:
             return c
     found = shutil.which("mobix_client")
     return Path(found) if found else None
+
+
+RELEASES = "https://github.com/xudikk/mobix/releases/download"
+
+
+def _asset() -> str | None:
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    if system == "linux" and machine in ("x86_64", "amd64"):
+        return "mobix-client-linux-x64.tar.gz"
+    if system == "windows":
+        return "mobix-client-windows-x64.zip"
+    if system == "darwin":
+        return "mobix-client-macos.zip"
+    return None
+
+
+def ensure_client(quiet: bool = False) -> Path | None:
+    """The desktop client, downloaded once from the GitHub Release of this Mobix version if needed."""
+    found = client_path()
+    if found is not None:
+        return found
+    asset = _asset()
+    if asset is None or os.environ.get("MOBIX_NO_DOWNLOAD") == "1":
+        return None
+    import io
+    import ssl
+    import tarfile
+    import urllib.request
+    import zipfile
+
+    from .. import __version__
+
+    dest = Path.home() / ".mobix" / "client" / __version__
+    url = f"{RELEASES}/v{__version__}/{asset}"
+    if not quiet:
+        print(f"  Downloading the Mobix preview window ({asset}), once...", flush=True)
+    try:
+        try:
+            import certifi
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except ImportError:
+            ctx = ssl.create_default_context()
+        with urllib.request.urlopen(url, timeout=60, context=ctx) as res:
+            data = res.read()
+        dest.mkdir(parents=True, exist_ok=True)
+        if asset.endswith(".tar.gz"):
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+                tar.extractall(dest, filter="data")
+        else:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                z.extractall(dest)
+        for exe in (dest / "mobix_client", dest / "mobix_client.app" / "Contents" / "MacOS" / "mobix_client"):
+            if exe.exists():
+                exe.chmod(0o755)
+    except Exception as exc:  # offline, or this version has no client yet: Flet draws the app instead
+        if not quiet:
+            print(f"  (no download: {exc}; using the Flet renderer)", flush=True)
+        return None
+    return client_path()
 
 
 async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: str,
@@ -148,4 +207,4 @@ def available() -> bool:
     return client_path() is not None
 
 
-__all__ = ["run", "available", "client_path", "PROTOCOL", "sys"]
+__all__ = ["run", "available", "client_path", "ensure_client", "PROTOCOL"]
