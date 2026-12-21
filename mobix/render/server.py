@@ -182,7 +182,7 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
             info = hello[1] if len(hello) > 1 and isinstance(hello[1], dict) else {}
             if not token_ok(token, info):
                 peer = writer.get_extra_info("peername")
-                log.warning("Refused a client without the right token from %s", peer)
+                log.debug("Refused a client without the right token from %s", peer)
                 print(f"  ! Refused a connection from {peer[0] if peer else '?'}: wrong or missing pairing code.",
                       flush=True)
                 return

@@ -4,6 +4,9 @@
 
 - **Fix: Mobix installed with pip could not draw its icons.** The 0.7.0 package left out `mobix/render/icons.txt`, so the first screen of every template failed after `pip install mobix==0.7.0` (and in APKs built from it). A new CI job installs the built package in a fresh environment and starts every template, so a missing file is caught before a release.
 - Downloads (the preview window, Flutter, Python for Android) trust this computer's certificates and certifi's together: certifi alone failed behind networks that inspect HTTPS (`SSL_CERT_FILE`).
+- **Fix: an old venv with Flet ran the app in Flet.** 0.7.0 used Flet whenever its own preview window was not downloaded yet and Flet was installed, and then failed inside Flet's own window download on Windows (`WinError 5` in `~/.flet/client`). Mobix now always uses its own client; Flet only with `MOBIX_RENDERER=flet`, `--web` or `build apk --flet`.
+- A Mobix Preview picture request for a path on another Windows drive is refused instead of breaking the connection.
+- CI now installs the wheel on Windows, macOS and Linux, starts every template, probes `runserver` (pairing code included), and builds an APK on Windows from the wheel.
 - The pairing code check no longer imports `hmac` at start-up.
 
 ## 0.7.0

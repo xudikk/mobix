@@ -131,18 +131,13 @@ def cmd_runserver(args: argparse.Namespace) -> int:
             raise SystemExit("  The browser preview (--web) still uses Flet: pip install 'mobix[flet]'.\n"
                              "  For a phone, --phone with the Mobix Preview app needs nothing extra.")
         os.environ["MOBIX_RENDERER"] = "flet"
-    if not os.environ.get("MOBIX_RENDERER") and not (phone and args.no_window):  # phones only: no window here
+    needs_window = not (phone and args.no_window) and os.environ.get("MOBIX_NO_LAUNCH") != "1"
+    if os.environ.get("MOBIX_RENDERER", "native") == "native" and needs_window:
         from .render.server import client_path, ensure_client
         if client_path() is None:
             if ensure_client() is None:
                 raise SystemExit("  Mobix's preview window could not be downloaded (see above). Check the internet "
                                  "connection and run it again.")
-            if "mobix._ft" in sys.modules:   # chose Flet before the client was here: start again with it
-                import subprocess
-                os.environ["MOBIX_RENDERER"] = "native"
-                again = [sys.executable, *sys.argv] if sys.argv[0].endswith(".py") else \
-                    [sys.executable, "-m", "mobix", *sys.argv[1:]]
-                return subprocess.call(again)
     from .conf import settings
 
     print(BANNER.format(version=__version__))

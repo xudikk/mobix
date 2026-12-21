@@ -253,3 +253,23 @@ def test_downloads_trust_this_computer_and_certifi(tmp_path, monkeypatch):
     assert defaults                              # the computer's own store (and SSL_CERT_FILE)
     import certifi
     assert any(certifi.where() in map(str, a) for a in loaded if isinstance(a, tuple))
+
+
+def test_asset_on_another_windows_drive_is_refused(tmp_path, monkeypatch):
+    import os
+    (tmp_path / "a.png").write_bytes(b"x")
+    s = Session(lambda b: None, None, {"remote": True})
+    s.page.assets_dir = str(tmp_path)
+
+    def other_drive(paths):
+        raise ValueError("Paths don't have the same drive")
+    monkeypatch.setattr(os.path, "commonpath", other_drive)
+    assert s.asset_bytes("D:\\\\secret.png") is None       # refused, not a crash
+
+
+def test_own_client_is_the_default_even_with_flet_installed(monkeypatch):
+    import importlib
+
+    from mobix import _ft
+    monkeypatch.delenv("MOBIX_RENDERER", raising=False)
+    assert _ft._default() == "native"

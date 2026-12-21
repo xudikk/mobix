@@ -313,7 +313,11 @@ class Session:
             return None
         base = os.path.realpath(getattr(self.page, "assets_dir", None) or "assets")
         path = os.path.realpath(os.path.join(base, src.lstrip("/\\")))
-        if os.path.commonpath([base, path]) != base or not os.path.isfile(path):
+        try:
+            inside = os.path.commonpath([base, path]) == base
+        except ValueError:                 # Windows: another drive (C: vs D:) is never inside
+            inside = False
+        if not inside or not os.path.isfile(path):
             return None                    # ../../.ssh/id_rsa and friends stay on the computer
         try:
             if os.path.getsize(path) > self.MAX_ASSET:
