@@ -149,7 +149,15 @@ def run(apk: str, package: str, taps: int, events: int) -> list[str]:
     finally:
         logcat.terminate()
     found = problems(package, log_file)
-    if stalled:
+    if stalled:   # what the device was doing: the busiest log tags and the app's last lines
+        import collections
+
+        lines = open(log_file, errors="replace").read().splitlines()
+        tags = collections.Counter(m.group(1) for ln in lines if (m := re.match(r"^\w/([^(]+)\(", ln)))
+        print("  busiest tags: " + ", ".join(f"{t.strip()} {n}" for t, n in tags.most_common(12)), flush=True)
+        mine = [ln for ln in lines if re.search(r"python\.std|mobix|flutter|ActivityManager|InputMethod|ANR|lowmemory|"
+                                                  r"Choreographer|WindowManager", ln)]
+        print("  last lines:\n    " + "\n    ".join(mine[-90:]), flush=True)
         found.append(stalled + ": the app or the emulator stopped answering; see the logcat artifact")
     lines = sum(1 for _ in open(log_file, errors="replace"))
     print(f"  {len(found)} problem(s); {lines} logcat lines read", flush=True)
