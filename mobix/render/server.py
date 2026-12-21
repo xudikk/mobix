@@ -114,7 +114,7 @@ def ensure_client(quiet: bool = False) -> Path | None:
 
 
 async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: str,
-                 launch: bool, ready: Callable[[int], None] | None) -> None:
+                 launch: bool, ready: Callable[[int], None] | None, stay: bool = False) -> None:
     loop = asyncio.get_running_loop()
     done = loop.create_future()
     clients: list[asyncio.Task] = []
@@ -161,7 +161,7 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
                 writer.close()
             except Exception:
                 pass
-            if launch and not done.done():
+            if launch and not stay and not done.done():
                 done.set_result(None)       # the preview window was closed: stop
 
     server = await asyncio.start_server(handle, host, port)
@@ -179,11 +179,11 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
         async def watch() -> None:
             while proc.poll() is None:
                 await asyncio.sleep(0.3)
-            if not done.done():
+            if not stay and not done.done():
                 done.set_result(None)
         clients.append(asyncio.create_task(watch()))
     try:
-        if launch:
+        if launch and not stay:
             await done
         else:
             await asyncio.Future()
@@ -194,11 +194,16 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
 
 
 def run(main: Callable[[Page], Any], view: Any = None, port: int = 0, host: str | None = None,
-        assets_dir: str = "assets", ready: Callable[[int], None] | None = None, **_: Any) -> None:
-    """Start the app: listen, open the client window and serve it until it closes."""
-    launch = os.environ.get("MOBIX_NO_LAUNCH") != "1"
+        assets_dir: str = "assets", ready: Callable[[int], None] | None = None, phones: bool = False,
+        **_: Any) -> None:
+    """Start the app: listen, open the client window and serve it until it closes.
+
+    ``phones=True`` (``mobix runserver --phone``) also serves Mobix Preview on phones in the
+    same Wi-Fi, and keeps running when the window closes (Ctrl+C stops it).
+    """
+    launch = os.environ.get("MOBIX_NO_LAUNCH") != "1" and (not phones or os.environ.get("MOBIX_WINDOW", "1") == "1")
     try:
-        asyncio.run(_serve(main, host or "127.0.0.1", port, assets_dir, launch, ready))
+        asyncio.run(_serve(main, host or "127.0.0.1", port, assets_dir, launch, ready, stay=phones))
     except KeyboardInterrupt:
         pass
 

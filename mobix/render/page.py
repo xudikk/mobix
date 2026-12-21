@@ -114,6 +114,7 @@ class Session:
         self.page.platform_brightness = Brightness.DARK if b == "dark" else Brightness.LIGHT
         self.page.platform = hello.get("platform", "linux")
         self.page.web = bool(hello.get("web"))
+        self.remote = bool(hello.get("remote"))   # a phone over Wi-Fi: it can't read this computer's files
         self.page._defs_pending = True
 
     # ---------------------------------------------------------------- changes
@@ -148,7 +149,24 @@ class Session:
         for k, v in control.__dict__.items():
             if v is None or k in LOCAL or k[0] == "_":
                 continue
-            out[k] = encode_value(v, new)
+            out[k] = self._fonts(v) if k == "fonts" and control is self.page else encode_value(v, new)
+        return out
+
+    def _fonts(self, fonts: Any) -> Any:
+        """Font files go along as bytes to a phone over Wi-Fi (it has no access to this computer)."""
+        if not self.remote or not isinstance(fonts, dict):
+            return encode_value(fonts, lambda c: None)
+        import os
+
+        base = getattr(self.page, "assets_dir", None) or ""
+        out: dict[str, Any] = {}
+        for family, src in fonts.items():
+            path = src if os.path.isabs(str(src)) else os.path.join(base, str(src))
+            try:
+                with open(path, "rb") as fh:
+                    out[str(family)] = fh.read()
+            except OSError:
+                out[str(family)] = src
         return out
 
     def flush(self) -> None:
@@ -179,7 +197,8 @@ class Session:
             control.before_update()
             new = lambda c, owner=control: self._ref(c, owner)  # noqa: E731
             d = control.__dict__
-            updates.append([control._id, {n: encode_value(d.get(n), new) for n in names}])
+            updates.append([control._id, {n: (self._fonts(d.get(n)) if n == "fonts" and control is self.page
+                                              else encode_value(d.get(n), new)) for n in names}])
         if len(self.nodes) > self._gc_at:
             self._collect_garbage()
         if not self._defs and not updates and not self._drops:

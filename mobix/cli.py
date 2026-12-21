@@ -140,7 +140,20 @@ def cmd_runserver(args: argparse.Namespace) -> int:
              "a phone-shaped window")
     print(f"  Running {settings.APP_NAME} from {project} in {where}. Ctrl+C to stop.")
     if phone:
-        print_phone_help(f"http://{lan_ip()}:{os.environ['MOBIX_PORT']}")
+        from . import _ft
+        if _ft.RENDERER == "native":
+            print(f"\n  \033[1m📱 On your phone\033[0m (same Wi-Fi as this computer) open the Mobix Preview app and "
+                  f"enter:  \033[1;36m{lan_ip()}:{os.environ['MOBIX_PORT']}\033[0m")
+            try:
+                import segno
+
+                segno.make(f"mobix://{lan_ip()}:{os.environ['MOBIX_PORT']}", error="l").terminal(compact=True, border=2)
+            except Exception:
+                pass
+            print("     Every save reloads the phone too. Anyone on this Wi-Fi can connect while it runs:"
+                  " use it on your own network.\n")
+        else:
+            print_phone_help(f"http://{lan_ip()}:{os.environ['MOBIX_PORT']}")
     if not args.no_admin and "mobix.auth" in settings.INSTALLED_APPS and "mobix.admin" in settings.INSTALLED_APPS:
         from .webadmin import start_in_background
 

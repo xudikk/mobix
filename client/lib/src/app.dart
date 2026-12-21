@@ -52,7 +52,8 @@ class Connection {
 class MobixClient extends StatefulWidget {
   final Connection connection;
   final WindowSync window;
-  const MobixClient({super.key, required this.connection, required this.window});
+  final VoidCallback onClosed;
+  const MobixClient({super.key, required this.connection, required this.window, required this.onClosed});
 
   @override
   State<MobixClient> createState() => _MobixClientState();
@@ -75,7 +76,7 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_onKey);
     widget.connection.onMessage = _onMessage;
-    widget.connection.onClosed = () => exit(0);
+    widget.connection.onClosed = widget.onClosed;
     store.addListener(_pageDefined);
   }
 

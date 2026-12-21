@@ -1,6 +1,8 @@
 // Mobix client: draws the app that Python describes and sends back what the user does.
 //
-//   mobix_client --server 127.0.0.1:PORT --assets /path/to/project/assets
+//   mobix_client --server 127.0.0.1:PORT --assets /path/to/project/assets     (the preview window)
+//   an APK built with `mobix build apk --native`                             (Python inside the app)
+//   Mobix Preview on a phone, connected to `mobix runserver --phone`          (Python on the computer)
 
 import 'dart:io';
 import 'dart:ui';
@@ -13,30 +15,18 @@ import 'src/parse.dart';
 import 'src/window.dart';
 
 const protocol = 1;
+const _python = MethodChannel('mobix/python');
 
-Future<void> main(List<String> args) async {
-  WidgetsFlutterBinding.ensureInitialized();
-  var server = Platform.environment['MOBIX_SERVER'] ?? '127.0.0.1:8550';
-  for (var i = 0; i < args.length - 1; i++) {
-    if (args[i] == '--server') server = args[i + 1];
-    if (args[i] == '--assets') assetsDir = args[i + 1];
-  }
-  if (Platform.isAndroid || Platform.isIOS) {
-    // The app's own Python, started inside this app (see PythonRunner.kt).
-    final own = await const MethodChannel('mobix/python').invokeMethod<String>('server');
-    if (own != null) server = own;
-  }
-  final window = WindowSync();
-  await window.init();
-  final parts = server.split(':');
-  final conn = Connection(parts[0], int.parse(parts[1]));
-  // Python may still be starting: try for up to 30 seconds.
+Future<Connection> connect(String server, {int tries = 300, bool remote = false}) async {
+  final i = server.lastIndexOf(':');
+  final conn = Connection(server.substring(0, i), int.parse(server.substring(i + 1)));
+  // Python may still be starting: keep trying for a while.
   for (var attempt = 0;; attempt++) {
     try {
       await conn.open();
       break;
     } catch (e) {
-      if (attempt > 300) rethrow;
+      if (attempt >= tries) rethrow;
       await Future.delayed(const Duration(milliseconds: 100));
     }
   }
@@ -51,7 +41,110 @@ Future<void> main(List<String> args) async {
       'width': view.physicalSize.width / view.devicePixelRatio,
       'height': view.physicalSize.height / view.devicePixelRatio,
       'web': false,
+      'remote': remote,
     }
   ]);
-  runApp(MobixClient(connection: conn, window: window));
+  return conn;
+}
+
+Future<void> main(List<String> args) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  var server = Platform.environment['MOBIX_SERVER'] ?? '127.0.0.1:8550';
+  for (var i = 0; i < args.length - 1; i++) {
+    if (args[i] == '--server') server = args[i + 1];
+    if (args[i] == '--assets') assetsDir = args[i + 1];
+  }
+  final window = WindowSync();
+  await window.init();
+  if (Platform.isAndroid || Platform.isIOS) {
+    final own = await _python.invokeMethod<String>('server');
+    if (own == null) {
+      runApp(const PreviewApp());     // Mobix Preview: ask which computer to connect to
+      return;
+    }
+    server = own;                     // the app's own Python, started inside this app
+  }
+  final conn = await connect(server);
+  runApp(MobixClient(connection: conn, window: window, onClosed: () => exit(0)));
+}
+
+/// Mobix Preview: shows apps running on a computer (`mobix runserver --phone`) over Wi-Fi.
+class PreviewApp extends StatefulWidget {
+  const PreviewApp({super.key});
+
+  @override
+  State<PreviewApp> createState() => _PreviewAppState();
+}
+
+class _PreviewAppState extends State<PreviewApp> {
+  final _field = TextEditingController();
+  Connection? _conn;
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _python.invokeMethod<String>('lastAddress').then((v) {
+      if (v != null && mounted) setState(() => _field.text = v);
+    });
+  }
+
+  Future<void> _go() async {
+    var address = _field.text.trim().replaceFirst('mobix://', '');
+    if (!address.contains(':')) address = '$address:8550';
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final conn = await connect(address, tries: 30, remote: true);
+      await _python.invokeMethod('saveAddress', address);
+      setState(() => _conn = conn);
+    } catch (e) {
+      setState(() => _error = "Can't reach $address. Is `mobix runserver --phone` running on the same Wi-Fi?");
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final conn = _conn;
+    if (conn != null) {
+      return MobixClient(
+        key: ValueKey(conn),
+        connection: conn,
+        window: WindowSync(),
+        onClosed: () => setState(() {
+          _conn = null;
+          _error = 'The computer stopped the app. Connect again when it runs.';
+        }),
+      );
+    }
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(colorSchemeSeed: const Color(0xFF4F46E5), useMaterial3: true),
+      home: Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 16, children: [
+              const SizedBox(height: 24),
+              const Text('Mobix Preview', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
+              const Text('Run `mobix runserver --phone` on your computer and type the address it shows.'),
+              TextField(
+                controller: _field,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(labelText: 'Address', hintText: '192.168.1.20:8550'),
+                onSubmitted: (_) => _go(),
+              ),
+              FilledButton(onPressed: _busy ? null : _go, child: Text(_busy ? 'Connecting…' : 'Connect')),
+              if (_error != null) Text(_error!, style: const TextStyle(color: Color(0xFFDC2626))),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }

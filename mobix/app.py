@@ -458,10 +458,10 @@ def run(dev: bool | None = None) -> None:
     assets = os.path.join(project, "assets")
     assets_dir = assets if os.path.isdir(assets) else "assets"
     if ft.RENDERER == "native":
-        if mode in ("web", "phone"):
-            raise SystemExit("Mobix's own client doesn't serve phones over Wi-Fi yet: "
-                             "run with MOBIX_RENDERER=flet for --phone and --web.")
-        ft.run(main, port=port, host=host, assets_dir=assets_dir)
+        if mode == "web":
+            raise SystemExit("Mobix's own client has no browser version yet: run with MOBIX_RENDERER=flet "
+                             "for --web, or use --phone with the Mobix Preview app.")
+        ft.run(main, port=port, host=host, assets_dir=assets_dir, phones=mode == "phone")
         return
     view = ft.AppView.FLET_APP
     if mode == "web":
