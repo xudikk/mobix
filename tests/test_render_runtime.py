@@ -273,3 +273,28 @@ def test_own_client_is_the_default_even_with_flet_installed(monkeypatch):
     from mobix import _ft
     monkeypatch.delenv("MOBIX_RENDERER", raising=False)
     assert _ft._default() == "native"
+
+
+def test_failing_handler_is_reported_not_swallowed():
+    s, _ = _session()
+    seen = []
+    object.__setattr__(s.page, "_mobix_on_error", seen.append)
+
+    def bad(e):
+        raise ValueError("nope")
+    s.call(bad, None)
+    assert [str(x) for x in seen] == ["nope"]
+
+
+def test_failing_async_handler_is_reported():
+    async def main():
+        s, _ = _session(asyncio.get_running_loop())
+        seen = []
+        object.__setattr__(s.page, "_mobix_on_error", seen.append)
+
+        async def bad(e):
+            raise ValueError("later")
+        s.call(bad, None)
+        await asyncio.sleep(0.01)
+        return seen
+    assert [str(x) for x in asyncio.run(main())] == ["later"]

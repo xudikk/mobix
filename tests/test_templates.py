@@ -290,3 +290,80 @@ def test_preview_fits_small_screens(make_project, fake_page, monkeypatch, tmp_pa
     assert app.frame.zoom == before                           # fit to the screen again
     monkeypatch.setenv("MOBIX_SCREEN_HEIGHT", "1400")
     assert device.fit_zoom(device.DEVICES["pixel7"], 1400) == 1.0   # big screens: real size
+
+
+def test_finance_delete_all_transactions(make_project, fake_page):
+    """0.7.1: "Delete all transactions" re-ran the sample data on the next home screen -> IntegrityError."""
+    make_project("finance")
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    from wallet import models
+
+    assert models.Transaction.objects.count() == 14 and models.Budget.objects.count() == 4
+    app.navigate("settings", replace=True)
+    tap(fake_page.views[-1], "Delete all transactions")
+    assert models.Transaction.objects.count() == 0
+    for route in ("home", "transactions", "stats", "settings", "home"):
+        app.navigate(route, replace=True)
+        assert not errors_on(fake_page), (route, texts(fake_page.views[-1]))
+    assert models.Transaction.objects.count() == 0       # the sample data does not come back
+    assert models.Budget.objects.count() == 4             # budgets are kept
+
+
+def test_finance_app_from_before_the_seed_flag(make_project, fake_page):
+    """A phone that ran 0.7.1 and deleted its transactions: budgets exist, no flag yet."""
+    make_project("finance")
+    from mobix import storage
+    from wallet import models
+
+    db.migrate()
+    models.Budget.objects.create(category="Food", limit=300)
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    assert not errors_on(fake_page), texts(fake_page.views[-1])
+    assert models.Transaction.objects.count() == 0 and storage.get(models.SEEDED) is True
+
+
+@pytest.mark.parametrize("template,app_name,emptied", [
+    ("news", "news", ["Article"]),
+    ("chat", "chat", ["Message", "Contact"]),
+    ("shop", "shop", ["CartItem", "Product", "Category"]),
+])
+def test_sample_data_is_added_only_once(make_project, fake_page, template, app_name, emptied):
+    make_project(template)
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    models = sys.modules[f"{app_name}.models"]
+    for name in emptied:
+        getattr(models, name).objects.all().delete()
+    app.rerender_all()
+    assert not errors_on(fake_page), texts(fake_page.views[-1])
+    assert all(getattr(models, name).objects.count() == 0 for name in emptied)
+
+
+@pytest.mark.parametrize("template,setting", [("chat", "Clear all chats"), ("finance", "Delete all transactions")])
+def test_bulk_delete_then_every_screen(make_project, fake_page, template, setting):
+    """After a "delete all" button every screen still opens (no sample data, no errors)."""
+    make_project(template)
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    app.navigate("settings", replace=True)
+    tap(fake_page.views[-1], setting)
+    named = [r for r in app.router.patterns if "<" not in r.pattern]
+    for _ in range(2):
+        for route in named:
+            app.navigate(route.pattern, replace=True)
+            assert not errors_on(fake_page), (route.pattern, texts(fake_page.views[-1]))
+
+
+def test_todo_clear_done(make_project, fake_page):
+    make_project("todo")
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    from tasks import models
+
+    models.Task.objects.create(title="old", done=True)
+    app.refresh()
+    buttons = [b for b in fake_page.views[-1].appbar.actions if getattr(b, "tooltip", None) == "Clear done"]
+    buttons[0].on_click(None)
+    assert not models.Task.objects.filter(done=True).exists() and not errors_on(fake_page)

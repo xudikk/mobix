@@ -1,6 +1,6 @@
 """Your data. Tables are created and updated automatically on start."""
 
-from mobix import db
+from mobix import db, storage
 
 
 class Contact(db.Model):
@@ -24,9 +24,18 @@ class Message(db.Model):
         ordering = ["created"]
 
 
+SEEDED = __name__ + ".seeded"   # the storage key that says the sample data was added
+
+
 def seed():
-    """Sample chats on first start. Delete this once you have real people."""
-    if Contact.objects.exists():
+    """Sample chats, once, on the very first start. Delete this once you have real people.
+
+    It never comes back: a flag in storage remembers it, so "delete all" really empties the app.
+    """
+    if storage.get(SEEDED):
+        return
+    if Contact.objects.exists() or Message.objects.exists():   # an app that ran before this flag existed
+        storage.set(SEEDED, True)
         return
     with db.atomic():
         bot, aziza, timur, team, lola = Contact.objects.bulk_create([
@@ -44,3 +53,4 @@ def seed():
             Message(contact=team, text="Standup moved to 10:30", mine=False, read=True),
             Message(contact=lola, text="Thanks, got it", mine=False, read=True),
         ])
+        storage.set(SEEDED, True)   # in the same transaction: added together, or not at all

@@ -2,7 +2,7 @@
 
 import datetime as dt
 
-from mobix import db
+from mobix import db, storage
 
 # topic -> (icon, gradient colours). The screens draw a cover from them until an article has an image.
 TOPICS = {
@@ -38,9 +38,18 @@ LOREM = ("Mobix draws this article with the same components you use in your own 
          "and the whole app follows THEME in settings.py: clean, material, soft or glass.")
 
 
+SEEDED = __name__ + ".seeded"   # the storage key that says the sample data was added
+
+
 def seed():
-    """Sample articles on first start. Delete this once you load real news."""
-    if Article.objects.exists():
+    """Sample articles, once, on the very first start. Delete this once you load real news.
+
+    It never comes back: a flag in storage remembers it, so "delete all" really empties the app.
+    """
+    if storage.get(SEEDED):
+        return
+    if Article.objects.exists():   # an app that ran before this flag existed
+        storage.set(SEEDED, True)
         return
     now = dt.datetime.now().replace(microsecond=0)
     rows = [
@@ -56,3 +65,4 @@ def seed():
         Article.objects.bulk_create([Article(
             title=t, topic=topic, author=a, minutes=m, featured=f, published=now - dt.timedelta(hours=h),
             summary=t + ". " + LOREM.split(".")[0] + ".", body=LOREM) for t, topic, a, m, f, h in rows])
+        storage.set(SEEDED, True)   # in the same transaction: added together, or not at all

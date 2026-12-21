@@ -150,3 +150,67 @@ def test_reloader_stops_with_its_window(project, fake_page):
     r.stop()
     r.file_changed(str(project / "app" / "views.py"))
     assert r._timer is None and not r._changed
+
+
+def _break(app, name, exc):
+    """Make the screen called ``name`` raise ``exc`` (returns a switch to fix it again)."""
+    route = next(r for r in app.router.patterns if r.name == name)
+    good, state = route.view, {"broken": True}
+
+    def view(request, **kw):
+        if state["broken"]:
+            raise exc
+        return good(request, **kw)
+    route.view = view
+    return state
+
+
+def test_release_error_screen_says_what_broke(project, fake_page):
+    import sqlite3
+
+    app = MobixApp(fake_page, dev=False)       # like an APK
+    app.start()
+    state = _break(app, "about", sqlite3.IntegrityError("UNIQUE constraint failed: wallet_budget.category"))
+    app.navigate("about")
+    view = fake_page.views[-1]
+    shown = texts(view)
+    assert view.appbar.title.value == "Something went wrong."
+    assert "IntegrityError: UNIQUE constraint failed: wallet_budget.category" in shown
+    assert not any("Traceback" in t for t in shown)               # no traceback for the people using the app
+    labels = [b.content if isinstance(b.content, str) else getattr(b, "text", None)
+              for b in find(view, ft.FilledButton) + find(view, ft.OutlinedButton)]
+    assert len(labels) == 2                                         # Try again, Back
+    state["broken"] = False
+    find(view, ft.FilledButton)[0].on_click(None)                   # Try again
+    assert fake_page.views[-1].appbar.title.value == "About" and len(fake_page.views) == 2
+    state["broken"] = True
+    app.navigate("about")
+    find(fake_page.views[-1], ft.OutlinedButton)[0].on_click(None)  # Back
+    assert len(fake_page.views) == 2 and fake_page.views[-1].appbar.title.value == "About"
+
+
+def test_release_refresh_error_keeps_the_screen(project, fake_page):
+    app = MobixApp(fake_page, dev=False)
+    app.start()
+    home = fake_page.views[-1]
+    _break(app, "home", ValueError("boom"))
+    app.refresh()
+    assert fake_page.views[-1] is home and home.data != "mobix-error"   # still on the same screen
+    assert any("ValueError: boom" in t for d in fake_page.dialogs for t in texts(d))
+
+
+def test_dev_error_screen_has_traceback_and_retry(project, fake_page):
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    _break(app, "about", KeyError("x"))
+    app.navigate("about")
+    view = fake_page.views[-1]
+    assert view.appbar.title.value == "KeyError" and any("Traceback" in t for t in texts(view))
+    assert find(view, ft.FilledButton)                              # Try again
+
+
+def test_failing_button_handler_shows_a_message(project, fake_page):
+    app = MobixApp(fake_page, dev=False)
+    app.start()
+    fake_page.__dict__["_mobix_on_error"](RuntimeError("disk full"))
+    assert any("RuntimeError: disk full" in t for d in fake_page.dialogs for t in texts(d))

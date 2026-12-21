@@ -347,15 +347,33 @@ class Session:
                     break
 
     def call(self, handler: Callable[..., Any], *args: Any) -> None:
+        if self.closed:
+            return
         try:
             if inspect.iscoroutinefunction(handler):
-                self.run_task(handler, *args)
+                self.run_task(self._guarded, handler(*args))
             else:
                 result = handler(*args)
                 if inspect.isawaitable(result):   # e.g. lambda e: load(e) with an async load
-                    self.run_task(_awaited, result)
-        except Exception:
-            log.exception("Event handler failed")
+                    self.run_task(self._guarded, result)
+        except Exception as exc:
+            self._handler_failed(exc)
+
+    def _handler_failed(self, exc: BaseException) -> None:
+        log.exception("Event handler failed", exc_info=exc)
+        report = self.page.__dict__.get("_mobix_on_error")
+        if report is not None:   # MobixApp shows a short message instead of a silent no-op
+            try:
+                report(exc)
+            except Exception:
+                log.exception("Error report failed")
+
+    async def _guarded(self, awaitable: Any) -> Any:
+        try:
+            return await awaitable
+        except Exception as exc:
+            self._handler_failed(exc)
+            return None
 
     # ---------------------------------------------------------------- tasks
     def run_task(self, handler: Callable[..., Any], *args: Any, **kw: Any) -> Any:
@@ -394,9 +412,6 @@ class Session:
                 self.flush()
         self._executor.submit(run)
 
-
-async def _awaited(awaitable: Any) -> Any:
-    return await awaitable
 
 
 __all__ = ["Page", "Window", "Session", "PropList"]

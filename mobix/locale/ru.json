@@ -96,5 +96,9 @@
   "Guest": "Гость",
   "About": "О приложении",
   "Version": "Версия",
-  "This item no longer exists.": "Этого элемента больше нет."
+  "This item no longer exists.": "Этого элемента больше нет.",
+  "Try again": "Повторить",
+  "Back": "Назад",
+  "This screen could not open.": "Этот экран не открылся.",
+  "While opening {url}": "При открытии {url}"
 }

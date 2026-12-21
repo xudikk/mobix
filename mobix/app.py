@@ -33,6 +33,13 @@ def morph(old: ft.View, new: ft.View) -> ft.View:
     return old
 
 
+def error_summary(exc: BaseException, limit: int = 240) -> str:
+    """``IntegrityError: UNIQUE constraint failed: wallet_budget.category``: one line, short enough for a phone."""
+    text = str(exc).strip().splitlines()
+    line = f"{type(exc).__name__}: {text[0]}" if text and text[0] else type(exc).__name__
+    return line if len(line) <= limit else line[:limit - 1] + "…"
+
+
 def _project_dir() -> str:
     return os.path.abspath(os.environ.get("MOBIX_PROJECT_DIR", os.getcwd()))
 
@@ -47,6 +54,7 @@ class MobixApp:
         self.frame: Any = None
         self._dirty: set[int] = set()   # ids of views whose contents changed since the last draw
         self._navs: dict[tuple, Any] = {}   # bottom bars kept between tab switches, so they animate
+        self.last_error: BaseException | None = None   # what the last screen that failed to build raised
         self.load_project()
         self.setup_page()
 
@@ -72,6 +80,7 @@ class MobixApp:
         p = self.page
         p.title = settings.APP_NAME
         p.on_view_pop = self._on_view_pop
+        object.__setattr__(p, "_mobix_on_error", self.handler_failed)   # a button's handler raised (native renderer)
         self.setup_theme()
         if self.dev and p.window is not None and not getattr(p, "web", False):
             p.title = f"{settings.APP_NAME} · Mobix live"
@@ -133,6 +142,7 @@ class MobixApp:
             raise RuntimeError("Too many redirects")
         except Exception as exc:  # show the error on the phone instead of crashing
             log.exception("Error while rendering %s", url)
+            self.last_error = exc
             request = Request(self, url, {}, {})
             return request, self.error_view(url, exc, can_go_back)
 
@@ -243,13 +253,39 @@ class MobixApp:
         fn(arg)
 
     def error_view(self, url: str, exc: BaseException, can_go_back: bool) -> ft.View:
+        """The screen shown when a view raised: what broke, and a way on (Try again, Back or Home).
+
+        While you develop (``runserver``) it shows the whole traceback. In an APK it shows a short,
+        readable reason and keeps the full traceback in the log (``adb logcat | grep mobix``).
+        """
         if isinstance(exc, Resolver404):
             title, detail = gettext("Screen not found"), str(exc)
         elif isinstance(exc, db.DoesNotExist):   # like Django's Http404: the item was deleted or never existed
             title, detail = gettext("Not found"), str(exc) if self.dev else gettext("This item no longer exists.")
+        elif self.dev:
+            title, detail = f"{type(exc).__name__}", "".join(traceback.format_exception(exc))
         else:
-            title = f"{type(exc).__name__}"
-            detail = "".join(traceback.format_exception(exc)) if self.dev else gettext("Something went wrong.")
+            title, detail = gettext("Something went wrong."), gettext("This screen could not open.")
+        fg = ft.Colors.WHITE if self.dev else None
+        controls: list[Any] = [
+            ft.Text(gettext("While opening {url}", url=url), color=fg, weight=ft.FontWeight.BOLD),
+            ft.Text(detail, selectable=True, font_family="monospace" if self.dev else None, size=12 if self.dev else 15,
+                    color=fg),
+        ]
+        if not self.dev and not isinstance(exc, (Resolver404, db.DoesNotExist)):
+            controls.append(ft.Text(error_summary(exc), selectable=True, size=12, font_family="monospace",
+                                    color=ft.Colors.ON_SURFACE_VARIANT))
+        if self.dev:
+            controls.append(ft.Text("Fix the code and save: the preview reloads by itself.",
+                                    color=ft.Colors.AMBER_200, italic=True))
+        buttons = [ft.FilledButton(gettext("Try again"), icon=ft.Icons.REFRESH, on_click=lambda e: self.retry(url))]
+        if can_go_back:
+            buttons.append(ft.OutlinedButton(gettext("Back"), icon=ft.Icons.ARROW_BACK, on_click=lambda e: self.back()))
+        elif url.split("?")[0] != self.router.to_url(settings.INITIAL_ROUTE).split("?")[0]:
+            buttons.append(ft.OutlinedButton(gettext("Home"), icon=ft.Icons.HOME_OUTLINED,
+                                             on_click=lambda e: self.navigate(settings.INITIAL_ROUTE, replace=True)))
+        controls.append(ft.Container(height=8))
+        controls.append(ft.Row(buttons, spacing=12, wrap=True))
         return ft.View(
             route=url,
             data="mobix-error",
@@ -258,14 +294,26 @@ class MobixApp:
             padding=20,
             appbar=ft.AppBar(title=ft.Text(title), bgcolor=ft.Colors.RED_700,
                              automatically_imply_leading=can_go_back),
-            controls=[
-                ft.Text(f"While opening {url}", color=ft.Colors.WHITE if self.dev else None, weight=ft.FontWeight.BOLD),
-                ft.Text(detail, selectable=True, font_family="monospace", size=12,
-                        color=ft.Colors.WHITE if self.dev else None),
-                ft.Text("Fix the code and save: the preview reloads by itself." if self.dev else "",
-                        color=ft.Colors.AMBER_200, italic=True),
-            ],
+            controls=controls,
         )
+
+    def retry(self, url: str) -> None:
+        """Build the error screen's own URL again (Try again)."""
+        for i, (req, view) in enumerate(self.stack):
+            if getattr(view, "data", None) == "mobix-error" and req.url == url:
+                motion.set_enabled(True)
+                self._put(i, self.build(url, can_go_back=i > 0))
+                self.sync(animate=False)
+                return
+        self.navigate(url, replace=not self.stack)
+
+    def handler_failed(self, exc: BaseException) -> None:
+        """A button's handler raised: the screen stays where it is and a short message says what broke."""
+        try:
+            self.toast(gettext("Error: {error}", error=error_summary(exc)))
+            self.page.update()
+        except Exception:
+            log.exception("Could not show the error")
 
     def _put(self, index: int, built: tuple[Request, ft.View]) -> None:
         """Place a freshly built screen at ``index``, reusing the View that is already there."""
@@ -329,9 +377,17 @@ class MobixApp:
             url = request.url   # an older request of the same screen (a background callback) may carry a new query
         motion.set_enabled(False)  # redrawn in place: no entrance animations again
         try:
-            self._put(index, self.build(url, can_go_back=index > 0))
+            request_, view = self.build(url, can_go_back=index > 0)
         finally:
             motion.set_enabled(True)
+        old_view = self.stack[index][1]
+        if getattr(view, "data", None) == "mobix-error" and getattr(old_view, "data", None) != "mobix-error" \
+                and not self.dev:
+            # An APK keeps the screen the person was on (with its scroll and input) and says what broke.
+            self.toast(gettext("Error: {error}", error=error_summary(self.last_error)))
+            self.page.update()
+            return
+        self._put(index, (request_, view))
         self.sync()
 
     def rerender_all(self) -> None:

@@ -1,6 +1,6 @@
 """Your data. Tables are created and updated automatically on start."""
 
-from mobix import db
+from mobix import db, storage
 from mobix.auth import User
 
 
@@ -45,9 +45,18 @@ class Order(db.Model):
         ordering = ["-created"]
 
 
+SEEDED = __name__ + ".seeded"   # the storage key that says the sample data was added
+
+
 def seed():
-    """Sample data on first start. Delete this once you have real products."""
-    if Category.objects.exists():
+    """Sample data, once, on the very first start. Delete this once you have real products.
+
+    It never comes back: a flag in storage remembers it, so "delete all" really empties the app.
+    """
+    if storage.get(SEEDED):
+        return
+    if Category.objects.exists() or Product.objects.exists():   # an app that ran before this flag existed
+        storage.set(SEEDED, True)
         return
     with db.atomic():
         phones, laptops, audio, watches = Category.objects.bulk_create([
@@ -74,3 +83,4 @@ def seed():
             Product(name="Trail Watch", price=259, stock=4, rating=4.6, category=watches,
                     description="GPS, a compass and 14 days of battery for long trips."),
         ])
+        storage.set(SEEDED, True)   # in the same transaction: added together, or not at all

@@ -2,7 +2,7 @@
 
 import datetime as dt
 
-from mobix import db
+from mobix import db, storage
 
 # name -> (icon, colour). Add your own; the screens pick them up.
 CATEGORIES = {
@@ -37,9 +37,18 @@ class Budget(db.Model):
     limit = db.FloatField(default=0)
 
 
+SEEDED = __name__ + ".seeded"   # the storage key that says the sample data was added
+
+
 def seed():
-    """Sample money on first start. Delete this once you track your own."""
-    if Transaction.objects.exists():
+    """Sample money, once, on the very first start. Delete this once you track your own.
+
+    It never comes back: a flag in storage remembers it, so "delete all" really empties the app.
+    """
+    if storage.get(SEEDED):
+        return
+    if Transaction.objects.exists() or Budget.objects.exists():   # an app that ran before this flag existed
+        storage.set(SEEDED, True)
         return
     now = dt.datetime.now().replace(microsecond=0, second=0)
     day = dt.timedelta(days=1)
@@ -55,3 +64,4 @@ def seed():
             hours=i % 5)) for i, (t, a, c, n) in enumerate(sample)])   # never in the future
         Budget.objects.bulk_create([Budget(category="Food", limit=300), Budget(category="Shopping", limit=150),
                                     Budget(category="Fun", limit=80), Budget(category="Transport", limit=60)])
+        storage.set(SEEDED, True)   # in the same transaction: added together, or not at all

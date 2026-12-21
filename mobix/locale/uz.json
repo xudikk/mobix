@@ -96,5 +96,9 @@
   "Guest": "Mehmon",
   "About": "Ilova haqida",
   "Version": "Versiya",
-  "This item no longer exists.": "Bu element endi mavjud emas."
+  "This item no longer exists.": "Bu element endi mavjud emas.",
+  "Try again": "Qayta urinish",
+  "Back": "Orqaga",
+  "This screen could not open.": "Bu ekran ochilmadi.",
+  "While opening {url}": "{url} ochilayotganda"
 }
