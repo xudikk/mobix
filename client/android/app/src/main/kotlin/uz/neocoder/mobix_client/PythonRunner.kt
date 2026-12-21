@@ -44,8 +44,8 @@ object PythonRunner {
                 val paths = listOfNotNull(
                     app.path, File(app, "site-packages").path, lib?.path, lib?.let { File(it, "lib-dynload").path }
                 ).joinToString(":")
-                val code = "import runpy, sys; sys.argv = ['main.py']; runpy.run_path('main.py', run_name='__main__')"
-                Os.chdir(app.path)
+                val code = "import os, runpy, sys; os.chdir(os.environ['MOBIX_PROJECT_DIR']); " +
+                    "sys.argv = ['main.py']; runpy.run_path('main.py', run_name='__main__')"
                 val rc = run(File(root, "python").path, paths, code)
                 Log.i("mobix", "Python exited with $rc")
             } catch (e: Throwable) {
