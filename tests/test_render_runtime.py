@@ -232,3 +232,24 @@ def test_preview_phone_gets_asset_pictures_but_nothing_outside(tmp_path):
     local = Session(lambda b: None, None, {})            # the desktop window reads files itself
     local.page.assets_dir = str(assets)
     assert local.asset_bytes("img/logo.png") is None
+
+
+def test_downloads_trust_this_computer_and_certifi(tmp_path, monkeypatch):
+    """A network that inspects HTTPS has its own certificate (SSL_CERT_FILE): certifi alone missed it."""
+    import ssl
+
+    from mobix import _tls
+
+    loaded = []
+    real = ssl.SSLContext.load_verify_locations
+    monkeypatch.setattr(ssl.SSLContext, "load_verify_locations",
+                        lambda self, *a, **kw: loaded.append(a or kw) or real(self, *a, **kw))
+    defaults = []
+    real_default = ssl.SSLContext.load_default_certs
+    monkeypatch.setattr(ssl.SSLContext, "load_default_certs",
+                        lambda self, *a, **kw: defaults.append(1) or real_default(self, *a, **kw))
+    ctx = _tls.context()
+    assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+    assert defaults                              # the computer's own store (and SSL_CERT_FILE)
+    import certifi
+    assert any(certifi.where() in map(str, a) for a in loaded if isinstance(a, tuple))

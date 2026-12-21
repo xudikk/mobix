@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.7.0 (unreleased)
+## 0.7.1
+
+- **Fix: Mobix installed with pip could not draw its icons.** The 0.7.0 package left out `mobix/render/icons.txt`, so the first screen of every template failed after `pip install mobix==0.7.0` (and in APKs built from it). A new CI job installs the built package in a fresh environment and starts every template, so a missing file is caught before a release.
+- Downloads (the preview window, Flutter, Python for Android) trust this computer's certificates and certifi's together: certifi alone failed behind networks that inspect HTTPS (`SSL_CERT_FILE`).
+- The pairing code check no longer imports `hmac` at start-up.
+
+## 0.7.0
 
 Mobix no longer depends on Flet. It draws with its own Flutter client and puts python.org's Python in the APK.
 

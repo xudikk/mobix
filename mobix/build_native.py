@@ -48,11 +48,9 @@ def client_source() -> Path:
 
 
 def _ctx() -> ssl.SSLContext:
-    try:
-        import certifi
-        return ssl.create_default_context(cafile=certifi.where())
-    except ImportError:
-        return ssl.create_default_context()
+    from ._tls import context
+
+    return context()
 
 
 def android_python(abi: str) -> Path:

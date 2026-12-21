@@ -63,12 +63,9 @@ class Response:
 
 
 def _ssl_context() -> ssl.SSLContext:
-    try:
-        import certifi
+    from ._tls import context
 
-        return ssl.create_default_context(cafile=certifi.where())
-    except ImportError:
-        return ssl.create_default_context()
+    return context()
 
 
 class Client:

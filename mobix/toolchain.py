@@ -39,11 +39,9 @@ def _arm() -> bool:
 
 
 def _ctx() -> ssl.SSLContext:
-    try:
-        import certifi
-        return ssl.create_default_context(cafile=certifi.where())
-    except ImportError:
-        return ssl.create_default_context()
+    from ._tls import context
+
+    return context()
 
 
 def _download(url: str, dest: Path, label: str) -> Path:

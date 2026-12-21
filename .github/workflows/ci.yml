@@ -25,6 +25,21 @@ jobs:
       - run: pip install -e ".[test]"
       - run: pytest -q
 
+  installed:
+    # The wheel as pip installs it, in a fresh venv: every template must start and take taps.
+    # The tests above run from the repository and can't see a file the wheel leaves out.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build && python -m build --wheel -o dist .
+      - run: |
+          python -m venv /tmp/fresh
+          /tmp/fresh/bin/pip install dist/*.whl
+          cd /tmp && /tmp/fresh/bin/python "$GITHUB_WORKSPACE/.github/scripts/smoke_installed.py" /tmp/smoke
+
   flet-renderer:
     # The old renderer stays available as an extra (pip install "mobix[flet]").
     runs-on: ubuntu-latest

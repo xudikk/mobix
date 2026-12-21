@@ -105,7 +105,6 @@ def ensure_client(quiet: bool = False) -> Path | None:
     if asset is None or os.environ.get("MOBIX_NO_DOWNLOAD") == "1":
         return None
     import io
-    import ssl
     import tarfile
     import urllib.request
     import zipfile
@@ -117,11 +116,9 @@ def ensure_client(quiet: bool = False) -> Path | None:
     if not quiet:
         print(f"  Downloading the Mobix preview window ({asset}), once...", flush=True)
     try:
-        try:
-            import certifi
-            ctx = ssl.create_default_context(cafile=certifi.where())
-        except ImportError:
-            ctx = ssl.create_default_context()
+        from .._tls import context
+
+        ctx = context()
         with urllib.request.urlopen(url, timeout=60, context=ctx) as res:
             data = res.read()
         dest.mkdir(parents=True, exist_ok=True)
