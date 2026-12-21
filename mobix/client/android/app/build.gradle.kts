@@ -7,7 +7,10 @@ plugins {
 android {
     namespace = "uz.neocoder.mobix_client"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    val prebuiltBridge = project.findProperty("mobixPrebuiltBridge") == "true"
+    if (!prebuiltBridge) {
+        ndkVersion = flutter.ndkVersion
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -31,7 +34,15 @@ android {
 
     // The C bridge to Python. `mobix build` usually puts a ready libmobixpy.so in jniLibs
     // (mobixPrebuiltBridge=true): then no NDK and no CMake are needed, a 1 GB+ download saved.
-    if (project.findProperty("mobixPrebuiltBridge") != "true") {
+    // The .so files are already stripped (Flutter's, python.org's and the bridge), so Gradle
+    // need not strip them, which is the other thing it would fetch the NDK for.
+    if (prebuiltBridge) {
+        packaging {
+            jniLibs {
+                keepDebugSymbols += "**/*.so"
+            }
+        }
+    } else {
         externalNativeBuild {
             cmake {
                 path = file("src/main/cpp/CMakeLists.txt")

@@ -111,7 +111,9 @@ jobs:
           cd windemo
           t() { local s=$(date +%s); "$@" 2>&1 | tee -a build.log; local rc=${PIPESTATUS[0]}; echo "$(( $(date +%s) - s ))"> .t; return $rc; }
           t "$M" build apk --debug-sign --arch arm64-v8a; first=$(cat .t)
-          if grep -q "Install NDK" build.log; then echo "NDK was downloaded"; ndk=yes; else ndk=no; fi
+          ls -l dist/*.apk
+          python -c "import sys,zipfile,glob; z=zipfile.ZipFile(glob.glob('dist/*.apk')[0]); [print(f'{i.file_size:>10}  {i.filename}') for i in z.infolist() if i.filename.endswith('.so')]"
+          if grep -q "NDK (Side by side)" build.log; then echo "NDK was downloaded"; ndk=yes; else ndk=no; fi
           t "$M" build apk --debug-sign --arch arm64-v8a; same=$(cat .t)
           sed -i 's/Delete all transactions/Delete every transaction/' wallet/views.py
           t "$M" build apk --debug-sign --arch arm64-v8a; edited=$(cat .t)
