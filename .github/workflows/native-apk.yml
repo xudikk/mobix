@@ -47,6 +47,7 @@ jobs:
           echo "Built in $(( $(date +%s) - start )) s"
           # A second build after a Python edit reuses the Flutter part (only app.zip is swapped and signed
           # again). The emulator below runs these repacked APKs, so a broken repack fails the startup test.
+          git -C "$GITHUB_WORKSPACE" status --porcelain   # the build must not change Mobix's own files
           echo "# rebuilt" >> shop/views.py
           start=$(date +%s)
           mobix build apk --arch arm64-v8a x86_64 | tee rebuild.log

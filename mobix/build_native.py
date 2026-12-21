@@ -34,6 +34,7 @@ import tarfile
 import urllib.request
 import zipfile
 from pathlib import Path
+from typing import Any
 
 from .build import EXCLUDE, BuildError, _ignore
 from .conf import settings
@@ -227,26 +228,42 @@ def prebuilt_bridge(abi: str) -> Path | None:
 
 # ------------------------------------------------------------------------- fast rebuilds
 
-def _tree_digest(root: Path) -> str:
-    h = hashlib.sha256()
-    skip = {"build", ".dart_tool", ".gradle", "jniLibs", "assets", "python", "ephemeral"}
+def _tree_files(root: Path) -> dict[str, str]:
+    """path -> sha1 of each file of Mobix's Flutter client (what decides the Flutter part of the APK)."""
+    skip = {"build", ".dart_tool", ".gradle", "jniLibs", "assets", "python", "ephemeral", ".cxx"}
+    out = {}
     for f in sorted(root.rglob("*")):
         rel = f.relative_to(root)
-        if f.is_file() and not skip.intersection(rel.parts):
-            h.update(rel.as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
-    return h.hexdigest()
+        if f.is_file() and not skip.intersection(rel.parts) and not f.name.startswith(".flutter-plugins"):
+            out[rel.as_posix()] = hashlib.sha1(f.read_bytes()).hexdigest()
+    return out
 
 
-def shell_key(archs: list[str], universal: bool) -> str:
-    """Everything that ends up in the APK except your Python code. Same key: the Flutter build can be reused."""
+def shell_parts(archs: list[str], universal: bool) -> dict[str, Any]:
+    """Everything that ends up in the APK except your Python code. Same parts: the Flutter build can be reused."""
     from . import __version__
     from .toolchain import FLUTTER_VERSION
 
-    parts = {"mobix": __version__, "client": _tree_digest(client_source()), "flutter": FLUTTER_VERSION,
-             "python": PYTHON_VERSION, "stdlib_skip": sorted(STDLIB_SKIP), "archs": archs, "universal": universal,
-             "id": settings.APP_ID, "name": settings.APP_NAME, "version": str(settings.VERSION),
-             "build": int(settings.BUILD_NUMBER), "format": 1}
-    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+    return {"mobix": __version__, "client": _tree_files(client_source()), "flutter": FLUTTER_VERSION,
+            "python": PYTHON_VERSION, "stdlib_skip": sorted(STDLIB_SKIP), "archs": archs, "universal": universal,
+            "id": settings.APP_ID, "name": settings.APP_NAME, "version": str(settings.VERSION),
+            "build": int(settings.BUILD_NUMBER), "format": 2}
+
+
+def shell_key(archs: list[str], universal: bool) -> str:
+    return hashlib.sha256(json.dumps(shell_parts(archs, universal), sort_keys=True).encode()).hexdigest()
+
+
+def _why_full(old: dict[str, Any], new: dict[str, Any]) -> str:
+    """In a few words, what changed since the kept build (printed before a full build)."""
+    if not old:
+        return "the first build of this project"
+    changed = [k for k in new if k != "client" and old.get(k) != new[k]]
+    a, b = old.get("client") or {}, new["client"]
+    files = sorted(f for f in set(a) | set(b) if a.get(f) != b.get(f))
+    if files:
+        changed.append("Mobix's client (" + ", ".join(files[:3]) + ("…" if len(files) > 3 else "") + ")")
+    return ", ".join(changed) + " changed" if changed else "the kept APK is missing"
 
 
 def _build_tools(env: dict[str, str]) -> tuple[Path, Path] | None:
@@ -360,16 +377,21 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
     name = settings.APP_ID.split(".")[-1]
     dist = project / "dist"
     shells = stage / "shell"
-    key = shell_key(archs, universal) if target == "apk" else ""
+    parts = shell_parts(archs, universal) if target == "apk" else {}
     tools = _build_tools(env) if target == "apk" else None
     signing = {"keystore": cfg["keystore"], "alias": cfg["alias"]} if cfg else None
 
     # ---- fast path: only the Python code changed since the last full build
     manifest = shells / "shells.json"
-    if (target == "apk" and tools and (signing or _debug_keystore()) and manifest.exists()
+    info: dict[str, Any] = {}
+    if manifest.exists():
+        try:
+            info = json.loads(manifest.read_text())
+        except ValueError:
+            info = {}
+    if (target == "apk" and tools and (signing or _debug_keystore()) and info
             and os.environ.get("MOBIX_FULL_BUILD") != "1"):
-        info = json.loads(manifest.read_text())
-        if info.get("key") == key and all((shells / f).exists() for f in info["files"]):
+        if info.get("parts") == parts and all((shells / f).exists() for f in info["files"]):
             print(f"  Building {settings.APP_NAME} {settings.VERSION} (APK, {', '.join(archs)}): "
                   "only your Python code changed, the Flutter part is reused …")
             app_zip = stage / "app.zip"
@@ -384,6 +406,11 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
             return copied
 
     # ---- full build
+    if target == "apk":
+        reason = ("MOBIX_FULL_BUILD=1" if os.environ.get("MOBIX_FULL_BUILD") == "1" else
+                  "no build tools (zipalign, apksigner) found" if not tools else
+                  _why_full(info.get("parts") or {}, parts))
+        print(f"  Full build: {reason}.")
     src = client_source()
     shutil.copytree(src, client, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("build", ".dart_tool", "jniLibs", "assets", "python"))
@@ -432,7 +459,7 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
         shells.mkdir(parents=True)
         for f in copied:
             shutil.copy2(f, shells / f.name)
-        manifest.write_text(json.dumps({"key": key, "files": [f.name for f in copied]}))
+        manifest.write_text(json.dumps({"parts": parts, "files": [f.name for f in copied]}))
     _print_outputs(project, copied, started)
     return copied
 

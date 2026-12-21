@@ -22,15 +22,19 @@ import xml.etree.ElementTree as ET
 
 
 def adb(*args: str, check: bool = False, timeout: float = 60) -> str:
-    r = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=timeout)
+    try:
+        r = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f"  (adb {' '.join(args[:3])} took more than {timeout:.0f} s)", flush=True)
+        return ""
     if check and r.returncode != 0:
         raise SystemExit(f"adb {' '.join(args)} failed: {r.stderr}")
     return r.stdout
 
 
 def foreground() -> str:
-    out = adb("shell", "dumpsys", "activity", "activities")
-    m = re.search(r"(?:mResumedActivity|topResumedActivity).*? ([\w.]+)/", out)
+    out = adb("shell", "dumpsys", "window", "displays", timeout=20)
+    m = re.search(r"mCurrentFocus=Window\{\S+ \S+ ([\w.]+)/", out) or re.search(r"mFocusedApp=.*? ([\w.]+)/", out)
     return m.group(1) if m else ""
 
 
@@ -104,7 +108,7 @@ def problems(package: str) -> list[str]:
             continue   # an item deleted on purpose, then opened from the back stack: "Not found" is right
         found.append(tb[-1500:])
     for line in log:
-        if ("FATAL EXCEPTION" in line or "Python could not start" in line
+        if ("FATAL EXCEPTION" in line or "Python could not start" in line or f"ANR in {package}" in line
                 or (f"Process {package}" in line and "has died" in line)):
             found.append(line)
     return found

@@ -88,7 +88,7 @@ def test_second_build_reuses_the_flutter_part(project, tmp_path, monkeypatch):
     shells.mkdir(parents=True)
     name = f"{settings.APP_ID.split('.')[-1]}-{settings.VERSION}-arm64-v8a.apk"
     _shell(shells / name)
-    (shells / "shells.json").write_text(json.dumps({"key": bn.shell_key(["arm64-v8a"], False), "files": [name]}))
+    (shells / "shells.json").write_text(json.dumps({"parts": bn.shell_parts(["arm64-v8a"], False), "files": [name]}))
     (project / "notes" / "views.py").write_text((project / "notes" / "views.py").read_text() + "\n# changed\n")
     files = bn.build_native(project, sign=False)
     assert [f.name for f in files] == [name]
@@ -118,3 +118,12 @@ def test_ndk_is_installed_again_after_a_broken_download(tmp_path, monkeypatch):
     assert tries.read_text() == "2" and (ndk / "source.properties").exists() and not (ndk / "half.zip").exists()
     toolchain.ensure_ndk(sdk, tmp_path)               # already there: nothing to do
     assert tries.read_text() == "2"
+
+
+def test_why_a_full_build(project):
+    parts = bn.shell_parts(["arm64-v8a"], False)
+    assert bn._why_full({}, parts) == "the first build of this project"
+    old = json.loads(json.dumps(parts))
+    old["version"] = "0.0.9"
+    old["client"]["pubspec.yaml"] = "different"
+    assert bn._why_full(old, parts) == "version, Mobix's client (pubspec.yaml) changed"
