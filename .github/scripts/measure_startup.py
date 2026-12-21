@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageFilter, ImageStat
 
 PKG = "dev.mobix.shop"
 FPS = 20
@@ -30,7 +30,7 @@ def adb(*args: str, check: bool = False) -> str:
 
 
 def diff(a: Image.Image, b: Image.Image) -> float:
-    return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
+    return ImageStat.Stat(ImageChops.difference(a, b)).mean[0]
 
 
 def one_run(work: Path, n: int) -> float | None:
@@ -50,16 +50,20 @@ def one_run(work: Path, n: int) -> float | None:
     subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(video), "-vf", f"fps={FPS},scale=270:-1",
                     str(frames / "%04d.png")], check=True)
     files = sorted(frames.glob("*.png"))
-    imgs = [Image.open(f).convert("RGB") for f in files]
+    # Small and blurred, so the video encoder's noise does not count as a change.
+    imgs = [Image.open(f).convert("L").resize((90, 200)).filter(ImageFilter.GaussianBlur(1)) for f in files]
     if len(imgs) < 10:
         return None
-    w, h = imgs[0].size
-    top = (0, int(h * 0.06), w, int(h * 0.22))
+    top = (0, 12, 90, 44)            # title and search box, below the status bar
     first, last = imgs[0], imgs[-1].crop(top)
-    start = next((i for i, im in enumerate(imgs) if diff(im, first) > 6), None)
+    from_launcher = [round(diff(im, first), 1) for im in imgs]
+    to_ready = [round(diff(im.crop(top), last), 1) for im in imgs]
+    print(f"  run {n} change-from-launcher:", from_launcher[::2])
+    print(f"  run {n} distance-to-ready:   ", to_ready[::2])
+    start = next((i for i, d in enumerate(from_launcher) if d > 4), None)
     if start is None:
         return None
-    ready = next((i for i in range(start, len(imgs)) if diff(imgs[i].crop(top), last) < 2.0), None)
+    ready = next((i for i in range(start, len(imgs)) if to_ready[i] < 4), None)
     if ready is None:
         return None
     return (ready - start) / FPS

@@ -229,7 +229,9 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
     if subprocess.run(cmd, cwd=client, env=env).returncode != 0:
         raise BuildError("The Flutter build failed (see the output above). 'mobix doctor' checks your setup.")
     out = client / "build" / "app" / "outputs"
-    files = sorted(out.rglob(f"*-release.{target}"))
+    files = sorted((out / ("flutter-apk" if target == "apk" else "bundle")).rglob(f"*-release.{target}"))
+    if target == "apk" and len(files) > 1:   # with --split-per-abi Flutter also leaves a universal app-release.apk
+        files = [f for f in files if f.name != "app-release.apk"] or files
     if not files:
         raise BuildError(f"The build finished but no .{target} was found in {out}")
     dist = project / "dist"
