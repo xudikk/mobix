@@ -27,7 +27,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- Mobix Preview only: the QR code of `mobix runserver --phone` (mobix://IP:PORT) opens it
+        <!-- Mobix Preview only: the QR code that runserver prints for phones (mobix://IP:PORT) opens it
              with the computer's address filled in. Off in apps built with `mobix build apk`. -->
         <activity-alias
             android:name=".PreviewLink"

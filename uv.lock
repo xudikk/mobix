@@ -798,17 +798,19 @@ wheels = [
 
 [[package]]
 name = "mobix"
-version = "0.5.0"
+version = "0.6.0"
 source = { editable = "." }
 dependencies = [
     { name = "certifi" },
-    { name = "flet", extra = ["all"] },
     { name = "segno" },
     { name = "watchdog", version = "6.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "watchdog", version = "7.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 
 [package.optional-dependencies]
+flet = [
+    { name = "flet", extra = ["all"] },
+]
 test = [
     { name = "pytest" },
     { name = "trove-classifiers" },
@@ -817,13 +819,13 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "certifi" },
-    { name = "flet", extras = ["all"], specifier = "==1.1.4" },
+    { name = "flet", extras = ["all"], marker = "extra == 'flet'", specifier = "==1.1.4" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
     { name = "segno", specifier = ">=1.5" },
     { name = "trove-classifiers", marker = "extra == 'test'" },
     { name = "watchdog", specifier = ">=4" },
 ]
-provides-extras = ["test"]
+provides-extras = ["flet", "test"]
 
 [[package]]
 name = "msgpack"

@@ -161,6 +161,7 @@ def test_runserver_phone_mode(project, monkeypatch, capsys):
     started = {}
     monkeypatch.setattr(mobix.app, "run", lambda dev: started.update(dev=dev))
     monkeypatch.setattr("mobix.webadmin.start_in_background", lambda port: f"http://127.0.0.1:{port}/admin/")
+    monkeypatch.setattr("mobix.render.server.client_path", lambda: project)   # the preview window is "installed"
     for key in ("MOBIX_VIEW", "MOBIX_HOST", "MOBIX_PORT", "MOBIX_WINDOW"):
         monkeypatch.delenv(key, raising=False)
     assert main(["runserver", "--phone"]) == 0

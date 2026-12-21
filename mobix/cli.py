@@ -131,7 +131,7 @@ def cmd_runserver(args: argparse.Namespace) -> int:
             raise SystemExit("  The browser preview (--web) still uses Flet: pip install 'mobix[flet]'.\n"
                              "  For a phone, --phone with the Mobix Preview app needs nothing extra.")
         os.environ["MOBIX_RENDERER"] = "flet"
-    if not os.environ.get("MOBIX_RENDERER"):
+    if not os.environ.get("MOBIX_RENDERER") and not (phone and args.no_window):  # phones only: no window here
         from .render.server import client_path, ensure_client
         if client_path() is None:
             if ensure_client() is None:
