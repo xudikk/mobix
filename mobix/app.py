@@ -23,7 +23,7 @@ log = logging.getLogger("mobix")
 # already on the phone, so Flutter redraws it in place instead of opening a new page.
 VIEW_PARTS = ("controls", "appbar", "bottom_appbar", "navigation_bar", "floating_action_button",
               "floating_action_button_location", "drawer", "end_drawer", "bgcolor", "padding", "scroll",
-              "spacing", "horizontal_alignment", "vertical_alignment", "decoration", "route")
+              "spacing", "horizontal_alignment", "vertical_alignment", "decoration", "route", "data")
 
 
 def morph(old: ft.View, new: ft.View) -> ft.View:

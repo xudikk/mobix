@@ -80,7 +80,7 @@ def activate(lang: str, remember: bool = True) -> None:
         storage.set("mobix.language", lang)
 
 
-def gettext(text: str, **values: Any) -> str:
+def gettext(text: str, /, **values: Any) -> str:
     lang = get_language()
     translated = (load(lang).get(text) if lang != "en" else None) or text
     return translated.format(**values) if values else translated

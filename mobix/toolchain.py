@@ -24,6 +24,7 @@ from pathlib import Path
 FLUTTER_VERSION = "3.47.9"   # 3.50 draws big gradients with a hard edge; keep 3.47 until that is fixed
 CMDLINE_TOOLS = "13114758"
 SDK_PACKAGES = ["platform-tools", "platforms;android-36", "build-tools;36.0.0"]
+NDK_VERSION = "28.2.13676358"   # FlutterExtension.ndkVersion of FLUTTER_VERSION: Gradle strips Flutter's engine with it
 
 
 class ToolchainError(Exception):
@@ -241,6 +242,33 @@ def ensure_sdk_packages(sdk: Path, jdk: Path) -> None:
         raise ToolchainError("sdkmanager could not install the Android packages (see above).")
 
 
+def ensure_ndk(sdk: Path, jdk: Path, attempts: int = 3) -> None:
+    """The NDK Flutter's build uses, installed by sdkmanager before Gradle runs.
+
+    Gradle would fetch it by itself, but a download that breaks halfway (seen in CI: "Error reading
+    Zip content") then fails the whole build. Here it is tried again, and a half-unpacked folder is
+    removed first.
+    """
+    ndk = sdk / "ndk" / NDK_VERSION
+    if (ndk / "source.properties").exists():
+        return
+    try:
+        manager = str(_sdkmanager(sdk))
+    except ToolchainError:
+        return  # no sdkmanager: Gradle fetches it itself
+    env = tool_env(sdk, jdk)
+    for attempt in range(1, attempts + 1):
+        shutil.rmtree(ndk, ignore_errors=True)
+        print(f"  Installing the Android NDK {NDK_VERSION} (once, several hundred MB)"
+              + (f", try {attempt} of {attempts}" if attempt > 1 else "") + " …", flush=True)
+        r = subprocess.run([manager, f"--sdk_root={sdk}", f"ndk;{NDK_VERSION}"], env=env,
+                           stdout=subprocess.DEVNULL if not sys.stdout.isatty() else None)
+        if r.returncode == 0 and (ndk / "source.properties").exists():
+            return
+    raise ToolchainError(f"The Android NDK could not be installed (tried {attempts} times). "
+                         f"Check the connection and run the build again, or: {manager} \"ndk;{NDK_VERSION}\"")
+
+
 # ------------------------------------------------------------------ together
 
 def tool_env(sdk: Path | None, jdk: Path | None) -> dict[str, str]:
@@ -260,6 +288,7 @@ def ensure() -> tuple[str, dict[str, str]]:
         jdk = find_jdk() or install_jdk()
         sdk = find_sdk() or install_sdk(jdk)
         ensure_sdk_packages(sdk, jdk)
+        ensure_ndk(sdk, jdk)
     except OSError as e:  # network, disk
         raise ToolchainError(f"Setting up the Android tools failed: {e}") from e
     env = tool_env(sdk, jdk)

@@ -96,3 +96,25 @@ def test_second_build_reuses_the_flutter_part(project, tmp_path, monkeypatch):
     with zipfile.ZipFile(files[0]) as z, zipfile.ZipFile(io.BytesIO(z.read("assets/mobix/app.zip"))) as app:
         assert "# changed" in app.read("notes/views.py").decode()
         assert "mobix/app.py" in app.namelist()
+
+
+def test_ndk_is_installed_again_after_a_broken_download(tmp_path, monkeypatch):
+    """Gradle's own NDK download failed once in CI ("Error reading Zip content"); sdkmanager tries again."""
+    from mobix import toolchain
+
+    sdk = tmp_path / "sdk"
+    tools = sdk / "cmdline-tools" / "latest" / "bin"
+    tools.mkdir(parents=True)
+    tries = tmp_path / "tries"
+    (tools / "sdkmanager").write_text(
+        f"#!{sys.executable}\nimport pathlib, sys\nt = pathlib.Path({str(tries)!r})\n"
+        "n = int(t.read_text()) + 1 if t.exists() else 1\nt.write_text(str(n))\n"
+        f"ndk = pathlib.Path({str(sdk)!r}) / 'ndk' / {toolchain.NDK_VERSION!r}\nndk.mkdir(parents=True, exist_ok=True)\n"
+        "if n == 1:\n    (ndk / 'half.zip').write_text('broken')\n    sys.exit(1)\n"
+        "(ndk / 'source.properties').write_text('Pkg.Revision = 28.2')\n")
+    (tools / "sdkmanager").chmod(0o755)
+    toolchain.ensure_ndk(sdk, tmp_path)
+    ndk = sdk / "ndk" / toolchain.NDK_VERSION
+    assert tries.read_text() == "2" and (ndk / "source.properties").exists() and not (ndk / "half.zip").exists()
+    toolchain.ensure_ndk(sdk, tmp_path)               # already there: nothing to do
+    assert tries.read_text() == "2"

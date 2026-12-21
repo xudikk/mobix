@@ -367,3 +367,20 @@ def test_todo_clear_done(make_project, fake_page):
     buttons = [b for b in fake_page.views[-1].appbar.actions if getattr(b, "tooltip", None) == "Clear done"]
     buttons[0].on_click(None)
     assert not models.Task.objects.filter(done=True).exists() and not errors_on(fake_page)
+
+
+def test_chat_bot_answers_any_message(make_project, fake_page):
+    """0.7.2: _("You said: {text}", text=...) clashed with gettext's own argument: the bot failed on most messages."""
+    make_project("chat")
+    app = MobixApp(fake_page, dev=True)
+    app.start()
+    from chat import models, views
+
+    views.time.sleep = lambda s: None
+    app.navigate("chat", pk=1)
+    field = find(fake_page.views[-1], ft.TextField)[0]
+    field.value = "the weather is nice"
+    field.on_submit(None)
+    assert list(models.Message.objects.filter(contact=1))[-1].text == "You said: the weather is nice"
+    from mobix.i18n import gettext
+    assert gettext("{text}!", text="hi") == "hi!"

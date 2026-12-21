@@ -1,0 +1,156 @@
+"""Press through a built Mobix APK in the emulator, like a person would, and fail on any Python error.
+
+    python .github/scripts/ui_crawl.py [--taps 60] [--events 400] finance.apk=dev.mobix.finance chat.apk=dev.mobix.chat …
+
+1. Installs and opens the app.
+2. Reads the screen with uiautomator (Flutter shows its widgets to it), taps every element that
+   can be tapped and that it has not tapped on that screen yet, presses Back now and then, and
+   opens the app again if it left.
+3. Then Android's monkey adds random taps, swipes and typing.
+4. Reads Python's output (logcat: python.stderr) and the app's crashes. A traceback whose last
+   line is not a "does not exist" (a deleted item opened again) or a crash fails the run.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+
+def adb(*args: str, check: bool = False, timeout: float = 60) -> str:
+    r = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=timeout)
+    if check and r.returncode != 0:
+        raise SystemExit(f"adb {' '.join(args)} failed: {r.stderr}")
+    return r.stdout
+
+
+def foreground() -> str:
+    out = adb("shell", "dumpsys", "activity", "activities")
+    m = re.search(r"(?:mResumedActivity|topResumedActivity).*? ([\w.]+)/", out)
+    return m.group(1) if m else ""
+
+
+def launch(package: str) -> None:
+    adb("shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1")
+
+
+def screen() -> list[tuple[str, tuple[int, int]]]:
+    """(label, centre) for each tappable element on the screen now."""
+    xml = adb("exec-out", "uiautomator", "dump", "/dev/tty", timeout=30)
+    xml = xml[xml.find("<?xml"):xml.rfind(">") + 1] if "<?xml" in xml else ""
+    if not xml:
+        return []
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return []
+    found = []
+    for node in root.iter("node"):
+        if node.get("clickable") != "true" and node.get("long-clickable") != "true":
+            continue
+        b = re.findall(r"\d+", node.get("bounds", ""))
+        if len(b) != 4:
+            continue
+        x1, y1, x2, y2 = map(int, b)
+        if x2 - x1 < 4 or y2 - y1 < 4:
+            continue
+        label = (node.get("content-desc") or node.get("text") or node.get("class", "")).strip()
+        found.append((f"{label}@{x1 // 40},{y1 // 40}", ((x1 + x2) // 2, (y1 + y2) // 2)))
+    return found
+
+
+def crawl(package: str, taps: int) -> int:
+    done: set[str] = set()
+    pressed = 0
+    idle = 0
+    while pressed < taps and idle < 6:
+        if foreground() != package:
+            launch(package)
+            time.sleep(3)
+        items = screen()
+        sig = hashlib.md5("|".join(sorted(k for k, _ in items)).encode()).hexdigest()[:8]
+        todo = [(k, xy) for k, xy in items if f"{sig}:{k}" not in done]
+        if not todo:
+            idle += 1
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            time.sleep(1.5)
+            continue
+        idle = 0
+        key, (x, y) = todo[0]
+        done.add(f"{sig}:{key}")
+        adb("shell", "input", "tap", str(x), str(y))
+        pressed += 1
+        print(f"  tap {pressed:3d}: {key}", flush=True)
+        time.sleep(1.2)
+    return pressed
+
+
+def problems(package: str) -> list[str]:
+    log = adb("logcat", "-d", "-v", "brief", timeout=60).splitlines()
+    block = []
+    for line in log:
+        if "python.stderr" in line or "AndroidRuntime" in line or "mobix" in line:
+            block.append(line)
+    text = "\n".join(block)
+    found = []
+    for m in re.finditer(r"Traceback \(most recent call last\):.*?(?=Traceback \(most recent call last\)|\Z)", text, re.S):
+        tb = m.group(0)
+        last = [ln for ln in tb.splitlines() if re.search(r"\b\w+(Error|Exception|DoesNotExist)\b", ln)]
+        if last and "DoesNotExist" in last[-1]:
+            continue   # an item deleted on purpose, then opened from the back stack: "Not found" is right
+        found.append(tb[-1500:])
+    for line in log:
+        if ("FATAL EXCEPTION" in line or "Python could not start" in line
+                or (f"Process {package}" in line and "has died" in line)):
+            found.append(line)
+    return found
+
+
+def run(apk: str, package: str, taps: int, events: int) -> list[str]:
+    print(f"== {package}  ({apk})", flush=True)
+    adb("install", "-r", apk, check=True, timeout=180)
+    adb("logcat", "-c")
+    launch(package)
+    time.sleep(12)   # the first launch unpacks Python
+    pressed = crawl(package, taps)
+    print(f"  {pressed} taps on {package}", flush=True)
+    adb("shell", "monkey", "-p", package, "-s", "7", "--throttle", "200", "--pct-syskeys", "0",
+        "--pct-appswitch", "0", "--pct-anyevent", "0", "--pct-trackball", "0", "--ignore-security-exceptions",
+        "-v", str(events), timeout=600)
+    time.sleep(3)
+    found = problems(package)
+    print(f"  monkey: {events} events; {len(found)} problem(s)", flush=True)
+    for f in found:
+        print(f)
+        print("-" * 60, flush=True)
+    adb("uninstall", package)
+    return found
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    taps, events = 60, 400
+    if "--taps" in args:
+        i = args.index("--taps")
+        taps = int(args[i + 1])
+        del args[i:i + 2]
+    if "--events" in args:
+        i = args.index("--events")
+        events = int(args[i + 1])
+        del args[i:i + 2]
+    failed = []
+    for pair in args:
+        apk, package = pair.split("=")
+        if run(apk, package, taps, events):
+            failed.append(package)
+    if failed:
+        sys.exit(f"Python errors or crashes in: {', '.join(failed)}")
+    print("All apps: no Python errors and no crashes.")
+
+
+if __name__ == "__main__":
+    main()
