@@ -128,8 +128,10 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
     assetsDir = page.s('assets_dir', assetsDir)!;
     await _loadFonts(page);
     await widget.window.apply(page);
+    final first = !_ready;
     if (mounted) setState(() => _ready = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (first) debugPrint('mobix: first screen drawn');
       _syncDialogs();
       widget.window.show();
     });

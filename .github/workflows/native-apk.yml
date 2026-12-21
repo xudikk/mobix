@@ -55,6 +55,13 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); [print(f'{i.compress_size:>10}  {i.filename}') for i in sorted(z.infolist(), key=lambda i: -i.compress_size)[:20]]" "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Libraries each native module needs
+        working-directory: shopdemo/build/mobix-native/client/android/app/src/main
+        run: |
+          for f in jniLibs/x86_64/*.so; do echo "$f: $(readelf -d "$f" | grep NEEDED | sed 's/.*\[//;s/\]//' | tr '\n' ' ')"; done
+          mkdir -p /tmp/py && cd /tmp/py && unzip -q -o "$OLDPWD/assets/mobix/python.zip"
+          for f in $(find /tmp/py -name '*.so' | sort); do n=$(readelf -d "$f" | grep NEEDED | sed 's/.*\[//;s/\]//' | grep -v '^libc.so\|^libm.so\|^libdl.so\|^liblog.so\|libpython' | tr '\n' ' '); [ -n "$n" ] && echo "$(basename "$f"): $n"; done
+          du -sh /tmp/py/lib/*/* | sort -h | tail -25
       - uses: actions/upload-artifact@v4
         with:
           name: shop-native-apk
@@ -80,8 +87,20 @@ jobs:
             adb shell input tap 300 1150
             sleep 4
             adb exec-out screencap -p > shot-tap.png
-            adb logcat -d | grep -iE "mobix|python|flutter|AndroidRuntime" | tail -200 > logcat.txt || true
+            adb logcat -d -v time | grep -iE "mobix|python|flutter|AndroidRuntime|ActivityTaskManager: (Start|Displayed)" | tail -200 > logcat.txt || true
             adb shell dumpsys meminfo dev.mobix.shop | head -40 > meminfo.txt || true
+            cat logcat.txt meminfo.txt
+            adb shell am force-stop dev.mobix.shop
+            sleep 2
+            adb logcat -c
+            adb shell monkey -p dev.mobix.shop -c android.intent.category.LAUNCHER 1
+            sleep 15
+            adb logcat -d -v time | grep -iE "first screen|Displayed|Start proc" || true
+      - name: Screenshots in the log
+        if: always()
+        run: |
+          pip install -q pillow
+          for f in shot-*.png; do [ -f "$f" ] || continue; python -c "import sys,io,base64; from PIL import Image; im=Image.open(sys.argv[1]).convert('RGB'); im.thumbnail((360,800)); b=io.BytesIO(); im.save(b,'JPEG',quality=70); print('SHOT', sys.argv[1], base64.b64encode(b.getvalue()).decode())" "$f"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
