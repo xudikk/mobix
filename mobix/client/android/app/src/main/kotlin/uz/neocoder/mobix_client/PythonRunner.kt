@@ -31,6 +31,7 @@ object PythonRunner {
         Thread({
             try {
                 System.loadLibrary("mobixpy")
+                Log.i("mobix", "python starting")
                 val root = unpack(context)
                 val app = File(root, "app")
                 Os.setenv("MOBIX_RENDERER", "native", true)

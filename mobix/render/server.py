@@ -15,6 +15,7 @@ import platform
 import shutil
 import struct
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Callable
 
@@ -113,6 +114,12 @@ def ensure_client(quiet: bool = False) -> Path | None:
     return client_path()
 
 
+def _mark(what: str) -> None:
+    """A line in Android's log (logcat) at the steps of start-up, to measure them."""
+    if sys.platform == "android":
+        print(f"mobix: {what}", flush=True)
+
+
 async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: str,
                  launch: bool, ready: Callable[[int], None] | None, stay: bool = False) -> None:
     loop = asyncio.get_running_loop()
@@ -150,6 +157,7 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
             except Exception:
                 log.exception("The app failed to start")
             session.flush()
+            _mark("first page sent")
             while True:
                 msg = await read_msg()
                 if isinstance(msg, list) and msg:
@@ -165,6 +173,7 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
                 done.set_result(None)       # the preview window was closed: stop
 
     server = await asyncio.start_server(handle, host, port)
+    _mark("python listening")
     real_port = server.sockets[0].getsockname()[1]
     if ready:
         ready(real_port)

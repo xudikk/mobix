@@ -17,7 +17,7 @@ import 'src/window.dart';
 const protocol = 1;
 const _python = MethodChannel('mobix/python');
 
-Future<Connection> connect(String server, {int tries = 300, bool remote = false}) async {
+Future<Connection> connect(String server, {int tries = 400, bool remote = false}) async {
   final i = server.lastIndexOf(':');
   final conn = Connection(server.substring(0, i), int.parse(server.substring(i + 1)));
   // Python may still be starting: keep trying for a while.
@@ -27,7 +27,7 @@ Future<Connection> connect(String server, {int tries = 300, bool remote = false}
       break;
     } catch (e) {
       if (attempt >= tries) rethrow;
-      await Future.delayed(const Duration(milliseconds: 100));
+      await Future.delayed(Duration(milliseconds: attempt < 100 ? 20 : 100));
     }
   }
   final view = PlatformDispatcher.instance.views.first;

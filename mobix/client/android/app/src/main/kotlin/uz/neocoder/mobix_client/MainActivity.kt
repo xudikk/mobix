@@ -1,10 +1,17 @@
 package uz.neocoder.mobix_client
 
+import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Start the app's Python now, while Flutter's engine starts, instead of waiting for Dart to ask.
+        if (PythonRunner.bundled(this)) PythonRunner.start(applicationContext)
+        super.onCreate(savedInstanceState)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mobix/python").setMethodCallHandler { call, result ->

@@ -86,8 +86,8 @@ def main() -> None:
     du = adb("shell", "du", "-sk", f"/data/data/{PKG}") or "?"
     log = adb("logcat", "-d", "-v", "time")
     marks = [line for line in log.splitlines()
-             if "first screen drawn" in line or "Start proc" in line and PKG in line or "Displayed " + PKG in line]
-    print("\n".join(marks[-12:]))
+             if "mobix" in line and ("first screen drawn" in line or "python" in line or "page sent" in line) or "Start proc" in line and PKG in line or "Displayed " + PKG in line]
+    print("\n".join(marks[-30:]))
     warm = [t for t in times[1:] if t is not None]
     result = {"tag": tag, "apk_bytes": Path(apk).stat().st_size, "first_launch_s": times[0],
               "launches_s": times[1:], "median_s": statistics.median(warm) if warm else None,
