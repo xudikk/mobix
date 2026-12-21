@@ -58,8 +58,7 @@ def chat_room(request):
         text = (field.value or "").strip()
         if text:
             room.send({"from": user["id"], "name": user["name"], "text": text})   # comes back from the server
-            field.value = ""
-            field.update()
+            request.refresh()    # an empty field; the message shows when the server sends it back
 
     field.on_submit = send
 

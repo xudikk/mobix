@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.2
+
+- **Fix: "Delete all transactions" in the finance template showed an IntegrityError screen.** The next home screen added the sample data again, and the budgets' unique category failed. Sample data (finance, news, chat, shop) is now added once and remembered in `storage`, also in apps that ran 0.7.1 before; deleting everything now leaves the app empty.
+- **A readable error screen.** In an APK it says what broke in one line (`IntegrityError: UNIQUE constraint failed: …`) with **Try again** and **Back** (or **Home**); the traceback stays in the log (`adb logcat | grep mobix`) and in `runserver`, which also gets Try again. A screen that fails while redrawing after a button (`request.refresh()`) stays as it was and shows the reason in a message. A button handler that raises now shows a message instead of doing nothing.
+- **Rebuilds in seconds.** After one full build, `mobix build apk` keeps the APK's Flutter part; when only your Python changed it swaps `app.zip` inside it and signs it again (zipalign + apksigner): **2–4 s on Windows CI instead of a Gradle build** (11–18 s there with warm tools; longer on a slower PC). A new Mobix version, app id, name, version or CPU list makes a full build again; so do `--clean` and `MOBIX_FULL_BUILD=1`. The app's PyPI packages are installed again only when `REQUIREMENTS` changes.
+- **A smaller first build.** Flutter is now a shallow `git clone` of its version (35 MB, then the Dart SDK 220 MB) instead of the 1.9 GB archive (the archive stays as the fallback without git). The C bridge to Python comes ready from the release (`libmobixpy-py3.14-<abi>.so`, a few KB), so CMake is no longer downloaded or run. The NDK is still downloaded once: Gradle needs it to strip Flutter's engine. First build on Windows CI: 442 s → 363 s (CI's network is fast; at home the 1.7 GB less matters more). Gradle uses its build cache, a 4 GB heap instead of 8 GB, and the smaller "bin" distribution.
+- **Real-time: `mobix.realtime`.** A WebSocket client with no extra packages: `room = realtime.WebSocket("wss://…")`, `room.listen(request, on_message)` redraws the screen on each message, `room.send({...})` (JSON) is kept while offline, and the connection comes back by itself. `mobix realtime` runs a relay to try it; `examples/livechat` is a chat room built with it; docs/guide/realtime.md shows servers with Django Channels and FastAPI.
+
 ## 0.7.1
 
 - **Fix: Mobix installed with pip could not draw its icons.** The 0.7.0 package left out `mobix/render/icons.txt`, so the first screen of every template failed after `pip install mobix==0.7.0` (and in APKs built from it). A new CI job installs the built package in a fresh environment and starts every template, so a missing file is caught before a release.

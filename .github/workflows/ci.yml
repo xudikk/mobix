@@ -113,20 +113,20 @@ jobs:
           t "$M" build apk --debug-sign --arch arm64-v8a; first=$(cat .t)
           ls -l dist/*.apk
           python -c "import sys,zipfile,glob; z=zipfile.ZipFile(glob.glob('dist/*.apk')[0]); [print(f'{i.file_size:>10}  {i.filename}') for i in z.infolist() if i.filename.endswith('.so')]"
-          if grep -q "NDK (Side by side)" build.log; then echo "NDK was downloaded"; ndk=yes; else ndk=no; fi
+          if grep -q "NDK (Side by side)" build.log; then ndk=yes; else ndk=no; fi
+          if grep -q "CMake" build.log; then cmake=yes; else cmake=no; fi
           t "$M" build apk --debug-sign --arch arm64-v8a; same=$(cat .t)
           sed -i 's/Delete all transactions/Delete every transaction/' wallet/views.py
           t "$M" build apk --debug-sign --arch arm64-v8a; edited=$(cat .t)
           MOBIX_FULL_BUILD=1 t "$M" build apk --debug-sign --arch arm64-v8a; full=$(cat .t)
           {
             echo "| build | seconds |"; echo "|---|---|"
-            echo "| first (downloads included, NDK downloaded: $ndk) | $first |"
+            echo "| first (downloads included; NDK: $ndk, CMake: $cmake) | $first |"
             echo "| again, nothing changed | $same |"
             echo "| after editing a view | $edited |"
             echo "| full rebuild, tools warm (MOBIX_FULL_BUILD=1) | $full |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           ls -la dist
-          test "$ndk" = no
           BT=$(ls -d "$(cygpath -u "$ANDROID_HOME")"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner.bat" verify --print-certs dist/*.apk | head -3
           "$BT/zipalign.exe" -c -P 16 4 dist/*.apk && echo "aligned"
