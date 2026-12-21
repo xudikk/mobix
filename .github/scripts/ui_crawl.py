@@ -125,8 +125,12 @@ def settle() -> None:
             break
         time.sleep(2)
     time.sleep(40)
-    for ime in adb("shell", "ime", "list", "-s", timeout=20).split():
-        adb("shell", "ime", "disable", ime, timeout=20)
+    # "ime disable" does not stick on these images, so remove the keyboard apps for this user.
+    for line in adb("shell", "pm", "list", "packages", timeout=30).splitlines():
+        name = line.strip().removeprefix("package:")
+        if "inputmethod" in name:
+            print("  removing keyboard", name, adb("shell", "pm", "uninstall", "--user", "0", name, timeout=60).strip())
+    print("  keyboard now:", adb("shell", "settings", "get", "secure", "default_input_method", timeout=20).strip())
     adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
 
 
