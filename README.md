@@ -47,6 +47,7 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 | An admin website         | `mobix.admin`: in your browser, with a sidebar of your apps and models, dashboard, search, filters, add, edit, delete, light and dark themes, works on small screens; staff only |
 | Safe defaults            | scrypt password hashes, login throttling, parameterised SQL, `mobix check` |
 | Talking to a server      | `mobix.http`: HTTPS/JSON client; `request.background()` keeps the UI smooth |
+| Live updates             | `mobix.realtime`: a WebSocket client that reconnects by itself; `room.listen(request, ...)` redraws the screen on each message (`mobix realtime` for a test server) |
 | Small saved settings     | `mobix.storage`: `storage.set("theme", "dark")`, kept across restarts     |
 | A modern look            | `THEME = "clean"` (or `material`, `soft`, `glass`): colours, fonts (Inter, Manrope), corners, shadows, light/dark, in one line |
 | Motion                   | screens slide, fade or zoom in; cards fade up one by one (`ui.Stagger`), shrink under the finger (`ui.Pressable`); skeletons while loading; `ui.Hero` |
@@ -190,9 +191,10 @@ Every command also runs as `python manage.py <command>` inside a project.
 | `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web` (needs `mobix[flet]`), `--no-admin` |
 | `mobix admin`              | Only the admin website: http://127.0.0.1:8000/admin/ (`--port`)                  |
 | `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
-| `mobix build apk`          | APKs to install on phones, one small file per CPU type. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |
+| `mobix build apk`          | APKs to install on phones, one small file per CPU type. After a Python-only change it rebuilds in seconds. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |
 | `mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
 | `mobix sign`               | Create your upload key once (you type the password); builds are signed from then on |
+| `mobix realtime`           | A WebSocket relay to try live messages with (development only, `--port`)        |
 | `mobix createsuperuser`    | Create a staff account for the admin, like Django: the password shows as `*`, a weak one gets a warning you can skip |
 | `mobix test [app]`         | Run the apps' `tests.py` (unittest), each test with a fresh in-memory database    |
 | `mobix shell`              | A Python shell with your models loaded                                            |

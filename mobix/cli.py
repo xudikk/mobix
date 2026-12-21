@@ -374,6 +374,18 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 1 if issues else 0
 
 
+def cmd_realtime(args: argparse.Namespace) -> int:
+    """A WebSocket relay for development: every message goes to everyone connected."""
+    from . import realtime
+
+    ip = lan_ip() if args.host == "0.0.0.0" else args.host
+    print(f"  Mobix realtime relay on ws://{ip}:{args.port}/  (Ctrl+C to stop)")
+    print(f'  In your app:  room = realtime.WebSocket("ws://{ip}:{args.port}/")')
+    print("  For development only: no accounts and no rooms. In production use your own server.")
+    realtime.serve(args.host, args.port, echo=not args.no_echo)
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     from .build import doctor
 
@@ -476,6 +488,12 @@ def make_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("check", help="security and release checklist")
     s.add_argument("--project")
     s.set_defaults(func=cmd_check)
+
+    s = sub.add_parser("realtime", help="a WebSocket relay to try live messages with (development only)")
+    s.add_argument("--host", default="0.0.0.0")
+    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--no-echo", action="store_true", help="don't send a message back to its sender")
+    s.set_defaults(func=cmd_realtime)
 
     s = sub.add_parser("doctor", help="check what building an APK needs")
     s.set_defaults(func=cmd_doctor)

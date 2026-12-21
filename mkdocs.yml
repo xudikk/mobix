@@ -48,6 +48,7 @@ nav:
       - Screens and navigation: guide/screens.md
       - Data, forms, accounts, admin: guide/data.md
       - Languages, network, storage: guide/more.md
+      - Real-time (WebSocket): guide/realtime.md
       - Testing: guide/testing.md
       - Preview and phone: guide/preview.md
       - Build, sign, publish: guide/build.md

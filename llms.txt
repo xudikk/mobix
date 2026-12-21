@@ -159,6 +159,22 @@ _("Hello {name}", name="Ali"); i18n.activate("uz"); i18n.get_language(); request
 ```
 Never block the UI thread with network calls; use request.background. Only https URLs unless allow_http=True.
 
+## Real-time (WebSocket, mobix.realtime)
+
+```python
+from mobix import realtime
+room = realtime.WebSocket("wss://example.com/ws/chat/", headers={"Authorization": "Bearer ..."})  # module level, once
+
+def chat(request):
+    room.listen(request, lambda msg: Message.objects.create(text=msg["text"]))  # UI thread, then the screen redraws
+    room.send({"text": "hi"})        # dict/list -> JSON, str -> text, bytes -> binary; kept while offline
+    room.status                      # "connecting" | "open" | "closed"; room.last, room.messages, room.error
+```
+No extra packages; reconnects by itself (1..30 s), ping every 20 s; same URL = same connection. `listen` again on a
+redraw replaces the listener; closed screens stop listening; return False from on_message to skip the redraw.
+Dev server: `mobix realtime` (relay on ws://IP:8765/, every message to everyone); tests: `port, stop = realtime.start_relay()`.
+Example: examples/livechat. Server side: Django Channels or FastAPI (docs/guide/realtime.md).
+
 ## Commands
 
 - `mobix new <name> [dir] [--id com.x.app] [--template blank|shop|chat|finance|news|notes|todo|crud] [--theme clean|material|soft|glass] [--color indigo|violet|blue|sky|teal|emerald|amber|orange|rose|pink|slate|#hex]`
@@ -175,6 +191,7 @@ Never block the UI thread with network calls; use request.background. Only https
 - `mobix createsuperuser [--username] [--email]`  (staff account for the admin; password shown as *; weak password = warning + "Bypass password validation? [y/N]")
 - `mobix check`  (security and release checklist)
 - `mobix doctor`
+- `mobix realtime [--port 8765] [--no-echo]`  (WebSocket relay for development)
 
 ## Design (mobix.theme, themed components, motion)
 
