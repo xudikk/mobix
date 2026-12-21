@@ -10,13 +10,13 @@ The shop template, built both ways in CI and run in the same Android emulator (P
 | `shop-…-arm64-v8a.apk` (phones) | **37.3 MB** | 57.5 MB |
 | `shop-…-x86_64.apk` (emulators) | 38.9 MB | 59.5 MB |
 | Memory of the running app (PSS) | **109 MB** | 164 MB |
-| Start to first screen, later launches (median) | **5.0 s** | 6.9 s |
-| First launch after install | **6.1 s** | 7.8 s |
+| Start to first screen, later launches (median, two CI runs) | **3.6 s / 5.0 s** | 4.1 s / 6.9 s |
+| First launch after install (two CI runs) | **3.8 s / 6.1 s** | 5.8 s / 7.8 s |
 | Python packages installed with `pip install mobix` | **4** (mobix, watchdog, certifi, segno) | 55 |
 
 What fills the arm64 APK (compressed): the Flutter engine ~11.8 MB, Mobix's client compiled for the phone ~6.5 MB, the Python interpreter ~5.9 MB and its OpenSSL and SQLite ~6.7 MB, the Python standard library ~4.7 MB, your app plus Mobix ~0.7 MB. Python is python.org's own Android build (3.14); it exists for 64-bit phones (arm64-v8a) and emulators (x86_64), not for old 32-bit phones. A Kotlin app is a few MB and a plain Flutter app about 10 MB: an embedded Python costs space.
 
-The emulator in CI has no graphics card, so every start there is slow; on a phone both are faster (not measured on a real phone yet). Start-up is read from a screen recording of each launch, the same way for both. `mobix build aab` makes the Google Play bundle (about 29 MB for the Notes app).
+The emulator in CI has no graphics card, so every start there is slow; on a phone both are faster (not measured on a real phone yet). Start-up is read from a screen recording of each launch, the same way for both; it changes with the speed of the CI computer, so two runs are shown. `mobix build aab` makes the Google Play bundle (about 29 MB for the Notes app).
 
 ## Build time
 
