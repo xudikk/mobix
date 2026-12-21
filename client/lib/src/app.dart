@@ -264,14 +264,25 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
       scaffoldMessengerKey: _messenger,
       home: views.isEmpty
           ? const SizedBox.shrink()
-          : Navigator(
+          : PopScope(
+              // Android's back button: the app goes back a screen, or closes on the first one.
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) {
+                if (didPop) return;
+                if (page.children('views').length > 1) {
+                  page.fire('view_pop', null);
+                } else {
+                  SystemNavigator.pop();
+                }
+              },
+              child: Navigator(
               key: _navigator,
               pages: [for (final v in views) MaterialPage(key: ValueKey('view-${v.id}'), child: ViewNode(v))],
               onPopPage: (route, result) {
                 page.fire('view_pop', null);
                 return false;
               },
-            ),
+            )),
     );
   }
 }

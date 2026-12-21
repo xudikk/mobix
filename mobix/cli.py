@@ -166,6 +166,11 @@ def cmd_migrate(args: argparse.Namespace) -> int:
 
 def cmd_build(args: argparse.Namespace) -> int:
     project = _enter_project(args.project)
+    if getattr(args, "native", False):
+        from .build_native import build_native
+
+        build_native(project, args.target, archs=args.arch or None, clean=args.clean)
+        return 0
     from .build import build_android
 
     build_android(project, args.target, sign=not args.debug_sign,
@@ -411,6 +416,8 @@ def make_parser() -> argparse.ArgumentParser:
         s.add_argument("--arch", nargs="+", choices=["arm64-v8a", "armeabi-v7a", "x86_64"],
                        help="CPU types (default: arm64-v8a armeabi-v7a)")
         s.add_argument("--clean", action="store_true", help="throw away the last build and start over")
+        s.add_argument("--native", action="store_true",
+                       help="Mobix's own client and python.org's Android Python, no Flet (arm64-v8a, x86_64)")
         s.add_argument("-v", "--verbose", action="store_true")
         s.add_argument("--project")
         s.set_defaults(func=cmd_build)

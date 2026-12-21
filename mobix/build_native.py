@@ -1,0 +1,209 @@
+"""`mobix build apk --native`: the APK with Mobix's own client and CPython's official Android build.
+
+No Flet and no third-party packager: the Flutter client (client/) draws the app,
+and the Python that runs it is the Android build from python.org (PEP 738),
+started by a small C bridge (client/android/app/src/main/cpp/mobixpy.c).
+
+    build/mobix-native/            kept between builds (Gradle reuses its work)
+      client/                      a copy of Mobix's Flutter client
+        android/app/src/main/jniLibs/<abi>/libpython3.x.so ...
+        android/app/src/main/assets/mobix/python.zip   the standard library
+        android/app/src/main/assets/mobix/app.zip      your project + Mobix + packages
+
+Python's official Android builds exist for arm64-v8a (phones) and x86_64
+(emulators); there is none for old 32-bit phones (armeabi-v7a).
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import shutil
+import ssl
+import subprocess
+import sys
+import tarfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+from .build import EXCLUDE, BuildError, _ignore
+from .conf import settings
+
+PYTHON_VERSION = os.environ.get("MOBIX_ANDROID_PYTHON", "3.14.11")
+ABIS = {"arm64-v8a": ("aarch64", "android-arm64"), "x86_64": ("x86_64", "android-x64")}
+FLUTTER_VERSION = "3.47.9"
+
+# Parts of the standard library an app never uses on a phone.
+STDLIB_SKIP = {"test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "pydoc_data", "venv",
+               "__pycache__", "site-packages", "turtle.py", "pydoc.py", "doctest.py", "__phello__",
+               "_pyrepl", "tomllib/_tests"}
+
+
+def client_source() -> Path:
+    here = Path(__file__).resolve().parent
+    for candidate in (here / "client", here.parent / "client"):
+        if (candidate / "pubspec.yaml").exists():
+            return candidate
+    raise BuildError("Mobix's Flutter client sources were not found (client/).")
+
+
+def _ctx() -> ssl.SSLContext:
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
+def android_python(abi: str) -> Path:
+    """CPython's Android build for one CPU type, downloaded once to ~/.mobix/python-android."""
+    triple = ABIS[abi][0]
+    dest = Path.home() / ".mobix" / "python-android" / f"{PYTHON_VERSION}-{triple}"
+    if (dest / ".done").exists():
+        return dest
+    name = f"python-{PYTHON_VERSION}-{triple}-linux-android.tar.gz"
+    url = f"https://www.python.org/ftp/python/{PYTHON_VERSION}/{name}"
+    print(f"  Downloading Python {PYTHON_VERSION} for Android ({abi}), once…", flush=True)
+    with urllib.request.urlopen(url, timeout=300, context=_ctx()) as res:
+        data = res.read()
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+        tar.extractall(dest, filter="data")
+    (dest / ".done").write_text(url)
+    return dest
+
+
+def _prefix(root: Path) -> Path:
+    """The folder that holds lib/libpython3.x.so inside the downloaded package."""
+    for lib in root.rglob("libpython3*.so"):
+        if lib.parent.name == "lib":
+            return lib.parent.parent
+    raise BuildError(f"No libpython3.x.so in {root}")
+
+
+def _skip(rel: Path) -> bool:
+    parts = rel.parts
+    return any(p in STDLIB_SKIP for p in parts) or "/".join(parts[:2]) in STDLIB_SKIP or rel.suffix in (".pyc", ".a")
+
+
+def stage_python(client: Path, abi: str) -> None:
+    prefix = _prefix(android_python(abi))
+    jni = client / "android" / "app" / "src" / "main" / "jniLibs" / abi
+    if jni.exists():
+        shutil.rmtree(jni)
+    jni.mkdir(parents=True)
+    for so in (prefix / "lib").glob("*.so"):
+        shutil.copy2(so, jni / so.name)
+    inc = client / "android" / "app" / "src" / "main" / "python" / abi / "include"
+    if inc.exists():
+        shutil.rmtree(inc)
+    shutil.copytree(prefix / "include", inc)
+    assets = client / "android" / "app" / "src" / "main" / "assets" / "mobix"
+    assets.mkdir(parents=True, exist_ok=True)
+    stdlib = next(p for p in (prefix / "lib").iterdir() if p.is_dir() and p.name.startswith("python3"))
+    with zipfile.ZipFile(assets / "python.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(stdlib.rglob("*")):
+            rel = f.relative_to(stdlib)
+            if f.is_file() and not _skip(rel):
+                z.write(f, f"lib/{stdlib.name}/{rel.as_posix()}")
+
+
+def _zip_tree(z: zipfile.ZipFile, src: Path, arc: str, skip: set[str] | None = None) -> None:
+    for f in sorted(src.rglob("*")):
+        rel = f.relative_to(src)
+        if any(part in EXCLUDE or part in (skip or ()) for part in rel.parts):
+            continue
+        if f.is_file() and not f.name.endswith((".pyc", ".jks", ".keystore")) and not f.name.startswith("db.sqlite3"):
+            z.write(f, f"{arc}/{rel.as_posix()}" if arc else rel.as_posix())
+
+
+def stage_app(project: Path, client: Path) -> None:
+    """The project, Mobix itself and the project's packages, as assets/mobix/app.zip."""
+    from . import theme
+    from .scaffold import settings_module
+
+    theme.font_map(str(project / "assets"))
+    assets = client / "android" / "app" / "src" / "main" / "assets" / "mobix"
+    assets.mkdir(parents=True, exist_ok=True)
+    work = project / "build" / "mobix-native" / "packages"
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    deps = ["certifi", *settings.REQUIREMENTS]
+    if deps:
+        # Pure-Python packages work as they are; packages with C code need an Android wheel.
+        result = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--target", str(work),
+                                 "--no-compile", *deps], capture_output=True, text=True)
+        if result.returncode != 0:
+            raise BuildError("Installing the app's packages failed:\n" + result.stderr[-2000:])
+        for bad in list(work.rglob("*.so")) + list(work.rglob("*.pyd")):
+            print(f"  ! {bad.name} is compiled for this computer, not for Android: it will not load on the phone.")
+    runtime = Path(__file__).parent
+    main = ('"""Written by mobix build: starts the app on the phone."""\nimport os\n\n'
+            f'os.environ.setdefault("MOBIX_SETTINGS_MODULE", "{settings_module(project)}")\n\n'
+            "import mobix\n\nmobix.run()\n")
+    with zipfile.ZipFile(assets / "app.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        _zip_tree(z, project, "")
+        if not (project / "main.py").exists():
+            z.writestr("main.py", main)
+        _zip_tree(z, runtime, "mobix", skip={"templates", "client", "fonts", "webadmin.py", "build.py"})
+        _zip_tree(z, work, "site-packages")
+
+
+def flutter_cmd() -> str:
+    for c in (Path.home() / "flutter" / FLUTTER_VERSION / "bin" / "flutter", ):
+        if c.exists():
+            return str(c)
+    found = shutil.which("flutter")
+    if not found:
+        raise BuildError(f"Flutter {FLUTTER_VERSION} is needed for the native build: install it, or put it in "
+                         f"~/flutter/{FLUTTER_VERSION}.")
+    return found
+
+
+def build_native(project: Path, target: str = "apk", archs: list[str] | None = None,
+                 clean: bool = False) -> list[Path]:
+    archs = [a for a in (archs or ["arm64-v8a"]) if a in ABIS]
+    if not archs:
+        raise BuildError("Python's Android build exists for arm64-v8a and x86_64 only.")
+    stage = project / "build" / "mobix-native"
+    client = stage / "client"
+    if clean and stage.exists():
+        shutil.rmtree(stage)
+    src = client_source()
+    shutil.copytree(src, client, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("build", ".dart_tool", "jniLibs", "assets", "python"))
+    for abi in archs:
+        stage_python(client, abi)
+    stage_app(project, client)
+    flutter = flutter_cmd()
+    platforms = ",".join(ABIS[a][1] for a in archs)
+    name = settings.APP_ID.split(".")[-1]
+    cmd = [flutter, "build", target, "--release", "--no-tree-shake-icons", "--target-platform", platforms,
+           "--build-name", str(settings.VERSION), "--build-number", str(int(settings.BUILD_NUMBER)),
+           "--android-project-arg", f"mobixAppId={settings.APP_ID}",
+           "--android-project-arg", f"mobixAppName={settings.APP_NAME}"]
+    if target == "apk" and len(archs) > 1:
+        cmd.append("--split-per-abi")
+    print(f"  Building {settings.APP_NAME} {settings.VERSION} with Mobix's own client ({', '.join(archs)}) …")
+    subprocess.run([flutter, "pub", "get"], cwd=client, check=True)
+    if subprocess.run(cmd, cwd=client).returncode != 0:
+        raise BuildError("The Flutter build failed (see the output above).")
+    out = client / "build" / "app" / "outputs"
+    files = sorted(out.rglob(f"*-release.{target}"))
+    dist = project / "dist"
+    dist.mkdir(exist_ok=True)
+    copied = []
+    for f in files:
+        abi = next((a for a in ABIS if a in f.name), archs[0] if len(archs) == 1 else "universal")
+        dest = dist / f"{name}-{settings.VERSION}-native-{abi}.{target}"
+        shutil.copy2(f, dest)
+        copied.append(dest)
+        print(f"  ✔ {dest.relative_to(project)}  ({dest.stat().st_size / 1_000_000:.1f} MB)")
+    return copied
+
+
+__all__ = ["build_native", "client_source", "android_python", "_ignore"]

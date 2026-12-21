@@ -15,11 +15,10 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "uz.neocoder.mobix_client"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // `mobix build apk` passes the app's own id and name (settings.APP_ID / APP_NAME).
+        applicationId = (project.findProperty("mobixAppId") as String?) ?: "uz.neocoder.mobix_client"
+        manifestPlaceholders["appLabel"] = (project.findProperty("mobixAppName") as String?) ?: "Mobix"
+        minSdk = maxOf(24, flutter.minSdkVersion)   // CPython's Android build needs Android 7.0+
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -27,6 +26,12 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
     }
 
     buildTypes {

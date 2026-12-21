@@ -142,6 +142,6 @@ def data_dir() -> str:
     On a phone Flet sets ``FLET_APP_STORAGE_DATA``; on the desktop we use the
     project folder so the developer can inspect ``db.sqlite3`` directly.
     """
-    path = os.environ.get("FLET_APP_STORAGE_DATA") or os.getcwd()
+    path = (os.environ.get("MOBIX_DATA_DIR") or os.environ.get("FLET_APP_STORAGE_DATA")) or os.getcwd()
     os.makedirs(path, exist_ok=True)
     return path
