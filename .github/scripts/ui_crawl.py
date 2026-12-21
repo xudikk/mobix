@@ -116,6 +116,20 @@ def problems(package: str, log_file: str) -> list[str]:
     return found
 
 
+def settle() -> None:
+    """A CI emulator is still starting Google's apps for a minute after it boots, and the first
+    on-screen keyboard costs more than the device has to spare: wait for it to calm down, and turn
+    the keyboards off (taps and monkey need none; the app's text fields still take focus)."""
+    for _ in range(60):
+        if adb("shell", "getprop", "sys.boot_completed", timeout=10).strip() == "1":
+            break
+        time.sleep(2)
+    time.sleep(40)
+    for ime in adb("shell", "ime", "list", "-s", timeout=20).split():
+        adb("shell", "ime", "disable", ime, timeout=20)
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
+
+
 def run(apk: str, package: str, taps: int, events: int) -> list[str]:
     """Monkey first (it needs nothing from the screen), then the element-by-element taps.
 
@@ -125,7 +139,7 @@ def run(apk: str, package: str, taps: int, events: int) -> list[str]:
     """
     print(f"== {package}  ({apk})", flush=True)
     adb("wait-for-device", timeout=120)
-    adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
+    settle()
     adb("install", "-r", apk, check=True, timeout=180)
     adb("logcat", "-c")
     log_file = f"logcat-{package}.txt"
