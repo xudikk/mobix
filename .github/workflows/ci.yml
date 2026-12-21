@@ -56,7 +56,6 @@ jobs:
 
   windows-build:
     # mobix build apk as a Windows user runs it: from the wheel, tools downloaded by Mobix itself.
-    needs: installed
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
