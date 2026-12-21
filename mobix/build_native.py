@@ -279,18 +279,40 @@ def _build_tools(env: dict[str, str]) -> tuple[Path, Path] | None:
     return None
 
 
-def _debug_keystore() -> Path | None:
-    home = os.environ.get("ANDROID_USER_HOME") or str(Path.home() / ".android")
-    ks = Path(home) / "debug.keystore"
-    return ks if ks.exists() else None
+def debug_keystore(env: dict[str, str]) -> Path | None:
+    """Android's debug key (the one Android Studio uses), made with keytool if this computer has none.
+
+    APKs without an upload key are signed with it, by Gradle and by the fast rebuild alike, so a
+    rebuilt APK installs over the last one.
+    """
+    homes = [env.get("ANDROID_USER_HOME"), env.get("ANDROID_SDK_HOME") and str(Path(env["ANDROID_SDK_HOME"]) / ".android"),
+             str(Path.home() / ".android")]
+    for home in filter(None, homes):
+        ks = Path(home) / "debug.keystore"
+        if ks.exists():
+            return ks
+    java = env.get("JAVA_HOME")
+    keytool = (Path(java) / "bin" / ("keytool.exe" if os.name == "nt" else "keytool")) if java else None
+    tool = str(keytool) if keytool and keytool.exists() else shutil.which("keytool")
+    if not tool:
+        return None
+    ks = Path(next(filter(None, homes))) / "debug.keystore"
+    ks.parent.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run([tool, "-genkeypair", "-v", "-keystore", str(ks), "-storepass", "android", "-alias",
+                        "androiddebugkey", "-keypass", "android", "-keyalg", "RSA", "-keysize", "2048", "-validity",
+                        "10000", "-dname", "CN=Android Debug,O=Android,C=US"], env=env, capture_output=True, text=True)
+    return ks if r.returncode == 0 and ks.exists() else None
 
 
 SIGNATURE_FILES = (".SF", ".RSA", ".DSA", ".EC")
 
 
 def repack(shell: Path, app_zip: Path, out: Path, tools: tuple[Path, Path], env: dict[str, str],
-           signing: dict[str, str] | None) -> None:
-    """``shell`` with assets/mobix/app.zip replaced, aligned and signed again, written to ``out``."""
+           signing: dict[str, str]) -> None:
+    """``shell`` with assets/mobix/app.zip replaced, aligned and signed again, written to ``out``.
+
+    ``signing``: keystore and alias; the password is in env["MOBIX_SIGN_PASSWORD"].
+    """
     zipalign, apksigner = tools
     tmp = out.with_name(out.name + ".unaligned")
     aligned = out.with_name(out.name + ".aligned")
@@ -311,15 +333,8 @@ def repack(shell: Path, app_zip: Path, out: Path, tools: tuple[Path, Path], env:
     tmp.unlink(missing_ok=True)
     if r.returncode != 0:
         raise BuildError("zipalign failed:\n" + (r.stderr or r.stdout)[-1500:])
-    if signing:
-        cmd = [apksigner, "sign", "--ks", signing["keystore"], "--ks-key-alias", signing["alias"],
-               "--ks-pass", "env:MOBIX_SIGN_PASSWORD", "--key-pass", "env:MOBIX_SIGN_PASSWORD"]
-    else:
-        ks = _debug_keystore()
-        if ks is None:
-            raise BuildError("No debug keystore (~/.android/debug.keystore) to sign with.")
-        cmd = [apksigner, "sign", "--ks", ks, "--ks-key-alias", "androiddebugkey", "--ks-pass", "pass:android",
-               "--key-pass", "pass:android"]
+    cmd = [apksigner, "sign", "--ks", signing["keystore"], "--ks-key-alias", signing["alias"],
+           "--ks-pass", "env:MOBIX_SIGN_PASSWORD", "--key-pass", "env:MOBIX_SIGN_PASSWORD"]
     r = run([*cmd, "--out", out, aligned])
     aligned.unlink(missing_ok=True)
     if r.returncode != 0:
@@ -374,6 +389,11 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
     else:
         print("  No upload key yet: the APK gets a debug signature (fine for testing on your phone).")
         print("  Run 'mobix sign' once to make a release key for Google Play.")
+        debug = debug_keystore(env)
+        if debug is not None:   # the same key for Gradle and for the fast rebuild
+            cfg = {"keystore": str(debug), "alias": "androiddebugkey"}
+            env.update({"MOBIX_SIGN_STORE": str(debug), "MOBIX_SIGN_ALIAS": "androiddebugkey",
+                        "MOBIX_SIGN_PASSWORD": "android"})
     name = settings.APP_ID.split(".")[-1]
     dist = project / "dist"
     shells = stage / "shell"
@@ -389,7 +409,7 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
             info = json.loads(manifest.read_text())
         except ValueError:
             info = {}
-    if (target == "apk" and tools and (signing or _debug_keystore()) and info
+    if (target == "apk" and tools and signing and info
             and os.environ.get("MOBIX_FULL_BUILD") != "1"):
         if info.get("parts") == parts and all((shells / f).exists() for f in info["files"]):
             print(f"  Building {settings.APP_NAME} {settings.VERSION} (APK, {', '.join(archs)}): "
@@ -409,6 +429,7 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
     if target == "apk":
         reason = ("MOBIX_FULL_BUILD=1" if os.environ.get("MOBIX_FULL_BUILD") == "1" else
                   "no build tools (zipalign, apksigner) found" if not tools else
+                  "no key to sign with (keytool not found)" if not signing else
                   _why_full(info.get("parts") or {}, parts))
         print(f"  Full build: {reason}.")
     src = client_source()

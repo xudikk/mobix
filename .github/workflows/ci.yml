@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]   # macOS: macos.yml (its runners often wait in GitHub's queue)
     runs-on: ${{ matrix.os }}
     defaults:
       run:

@@ -25,7 +25,7 @@ def _fake_tools(tmp_path):
         "with zipfile.ZipFile(out, 'a') as z: z.writestr('META-INF/CERT.SF', 'signed ' + ' '.join(a[2:]))\n")
     for f in bt.iterdir():
         f.chmod(0o755)
-    return {"ANDROID_HOME": str(tmp_path / "sdk"), "PATH": os.environ.get("PATH", "")}
+    return {"ANDROID_HOME": str(tmp_path / "sdk"), "PATH": os.environ.get("PATH", ""), "ANDROID_USER_HOME": str(tmp_path)}
 
 
 def _shell(path, app=b"old app"):
@@ -46,7 +46,8 @@ def test_repack_swaps_app_zip_and_signs_again(tmp_path, monkeypatch):
     shell, app, out = tmp_path / "shell.apk", tmp_path / "app.zip", tmp_path / "out.apk"
     _shell(shell)
     app.write_bytes(b"new app")
-    bn.repack(shell, app, out, bn._build_tools(env), env, None)
+    ks = bn.debug_keystore({**env, "ANDROID_USER_HOME": str(tmp_path)})
+    bn.repack(shell, app, out, bn._build_tools(env), env, {"keystore": str(ks), "alias": "androiddebugkey"})
     with zipfile.ZipFile(out) as z:
         assert z.read("assets/mobix/app.zip") == b"new app"
         assert z.read("AndroidManifest.xml") == b"manifest"
@@ -127,3 +128,15 @@ def test_why_a_full_build(project):
     old["version"] = "0.0.9"
     old["client"]["pubspec.yaml"] = "different"
     assert bn._why_full(old, parts) == "version, Mobix's client (pubspec.yaml) changed"
+
+
+def test_debug_key_is_made_when_missing(tmp_path):
+    """No ~/.android/debug.keystore yet: keytool makes Android's usual debug key there."""
+    import shutil
+
+    if not shutil.which("keytool"):
+        pytest.skip("no keytool")
+    env = {"ANDROID_USER_HOME": str(tmp_path / "android"), "PATH": os.environ["PATH"]}
+    ks = bn.debug_keystore(env)
+    assert ks == tmp_path / "android" / "debug.keystore" and ks.exists()
+    assert bn.debug_keystore(env) == ks          # found, not made again
