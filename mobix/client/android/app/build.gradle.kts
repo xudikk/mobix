@@ -29,9 +29,13 @@ android {
         versionName = flutter.versionName
     }
 
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
+    // The C bridge to Python. `mobix build` usually puts a ready libmobixpy.so in jniLibs
+    // (mobixPrebuiltBridge=true): then no NDK and no CMake are needed, a 1 GB+ download saved.
+    if (project.findProperty("mobixPrebuiltBridge") != "true") {
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+            }
         }
     }
 

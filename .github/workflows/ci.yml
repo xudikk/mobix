@@ -54,8 +54,24 @@ jobs:
       - name: runserver serves the first screen (and refuses a client without the pairing code)
         run: cd "$RUNNER_TEMP/smoke/smokeshop" && "$PY" "$GITHUB_WORKSPACE/.github/scripts/runserver_probe.py" .
 
+  bridge:
+    # libmobixpy.so (the C bridge to Python) built once with the NDK: users' builds then need no NDK.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python tools/build_bridge.py out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bridge
+          path: out/
+
   windows-build:
     # mobix build apk as a Windows user runs it: from the wheel, tools downloaded by Mobix itself.
+    # Measures the first build, a build with no change, a build after editing Python, and a full rebuild.
+    needs: bridge
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -70,22 +86,49 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - uses: actions/download-artifact@v4
+        with:
+          name: bridge
+          path: bridge-files
+      - name: The bridge as a release would serve it
+        run: |
+          for abi in arm64-v8a x86_64; do
+            mkdir -p "$RUNNER_TEMP/bridge/$abi"
+            cp bridge-files/libmobixpy-py3.14-$abi.so "$RUNNER_TEMP/bridge/$abi/libmobixpy.so"
+          done
       - run: pip install build && python -m build --wheel -o dist .
       - run: |
           python -m venv "$RUNNER_TEMP/fresh"
           "$RUNNER_TEMP/fresh/Scripts/python.exe" -m pip install dist/*.whl
-      - name: mobix new + build apk
+      - name: mobix new + build apk (4 builds, timed)
+        env:
+          MOBIX_BRIDGE_DIR: ${{ runner.temp }}/bridge
         run: |
           M="$RUNNER_TEMP/fresh/Scripts/mobix.exe"
           cd "$RUNNER_TEMP"
           "$M" doctor || true
-          "$M" new windemo -t shop --id dev.mobix.windemo
+          "$M" new windemo -t finance --id dev.mobix.windemo
           cd windemo
-          start=$(date +%s)
-          "$M" build apk --debug-sign --arch arm64-v8a
-          echo "Built in $(( $(date +%s) - start )) s"
+          t() { local s=$(date +%s); "$@" 2>&1 | tee -a build.log; local rc=${PIPESTATUS[0]}; echo "$(( $(date +%s) - s ))"> .t; return $rc; }
+          t "$M" build apk --debug-sign --arch arm64-v8a; first=$(cat .t)
+          if grep -q "Install NDK" build.log; then echo "NDK was downloaded"; ndk=yes; else ndk=no; fi
+          t "$M" build apk --debug-sign --arch arm64-v8a; same=$(cat .t)
+          sed -i 's/Delete all transactions/Delete every transaction/' wallet/views.py
+          t "$M" build apk --debug-sign --arch arm64-v8a; edited=$(cat .t)
+          MOBIX_FULL_BUILD=1 t "$M" build apk --debug-sign --arch arm64-v8a; full=$(cat .t)
+          {
+            echo "| build | seconds |"; echo "|---|---|"
+            echo "| first (downloads included, NDK downloaded: $ndk) | $first |"
+            echo "| again, nothing changed | $same |"
+            echo "| after editing a view | $edited |"
+            echo "| full rebuild, tools warm (MOBIX_FULL_BUILD=1) | $full |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           ls -la dist
-          python -c "import sys,zipfile,glob; z=zipfile.ZipFile(glob.glob('dist/*.apk')[0]); names=z.namelist(); a=zipfile.ZipFile(__import__('io').BytesIO(z.read('assets/mobix/app.zip'))); n=a.namelist(); print(len(n), 'files in app.zip'); assert 'mobix/render/icons.txt' in n, 'icons.txt missing from the APK'"
+          test "$ndk" = no
+          BT=$(ls -d "$(cygpath -u "$ANDROID_HOME")"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner.bat" verify --print-certs dist/*.apk | head -3
+          "$BT/zipalign.exe" -c -P 16 4 dist/*.apk && echo "aligned"
+          python -c "import io,sys,zipfile,glob; z=zipfile.ZipFile(glob.glob('dist/*.apk')[0]); a=zipfile.ZipFile(io.BytesIO(z.read('assets/mobix/app.zip'))); n=a.namelist(); print(len(n), 'files in app.zip'); assert 'mobix/render/icons.txt' in n, 'icons.txt missing from the APK'; assert b'Delete every transaction' in a.read('wallet/views.py'), 'the edit is not in the APK'; assert 'lib/arm64-v8a/libmobixpy.so' in z.namelist()"
 
   flet-renderer:
     # The old renderer stays available as an extra (pip install "mobix[flet]").

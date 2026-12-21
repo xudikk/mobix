@@ -5,7 +5,7 @@ name: Native APK
 on:
   push:
     branches: [main]
-    paths: ["mobix/client/**", "mobix/render/**", "mobix/build_native.py", "mobix/app.py", "mobix/motion.py",
+    paths: ["mobix/client/**", "mobix/render/**", "mobix/build_native.py", "mobix/toolchain.py", "mobix/app.py", "mobix/motion.py",
             ".github/workflows/native-apk.yml", ".github/scripts/measure_startup.py", "benchmarks/flutter_baseline/**"]
   workflow_dispatch:
 
@@ -45,6 +45,13 @@ jobs:
           start=$(date +%s)
           mobix build apk --arch arm64-v8a x86_64
           echo "Built in $(( $(date +%s) - start )) s"
+          # A second build after a Python edit reuses the Flutter part (only app.zip is swapped and signed
+          # again). The emulator below runs these repacked APKs, so a broken repack fails the startup test.
+          echo "# rebuilt" >> shop/views.py
+          start=$(date +%s)
+          mobix build apk --arch arm64-v8a x86_64 | tee rebuild.log
+          echo "Rebuilt in $(( $(date +%s) - start )) s"
+          grep -q "Flutter part is reused" rebuild.log
           for f in dist/*.apk; do echo "SIZE $(basename "$f") $(stat -c %s "$f")"; done
           python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); [print(f'{i.compress_size:>10}  {i.filename}') for i in sorted(z.infolist(), key=lambda i: -i.compress_size)[:16]]" dist/*arm64-v8a.apk
           echo "pyc files in python.org's package: $(find ~/.mobix/python-android -name '*.pyc' | wc -l)"

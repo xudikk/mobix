@@ -6,7 +6,7 @@ name: Client
 on:
   push:
     branches: [main]
-    paths: ["mobix/client/**", "mobix/render/**", ".github/workflows/client.yml"]
+    paths: ["mobix/client/**", "mobix/render/**", ".github/workflows/client.yml", "tools/build_bridge.py"]
   release:
     types: [published]
   workflow_dispatch:
@@ -117,5 +117,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name }}" out/mobix-preview.apk --clobber
+    permissions:
+      contents: write
+
+  bridge:
+    # libmobixpy.so for arm64-v8a and x86_64, attached to the release: `mobix build apk` downloads the
+    # one it needs (a few KB) instead of the Android NDK and CMake (more than 1 GB).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python tools/build_bridge.py out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bridge
+          path: out/
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" out/*.so --clobber
     permissions:
       contents: write

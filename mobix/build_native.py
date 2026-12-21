@@ -12,11 +12,19 @@ started by a small C bridge (mobix/client/android/app/src/main/cpp/mobixpy.c).
 
 Python's official Android builds exist for arm64-v8a (phones) and x86_64
 (emulators); there is none for old 32-bit phones (armeabi-v7a).
+
+Fast rebuilds: the Flutter part of an APK (the client, Python, the manifest) only changes when
+Mobix, the app's id/name/version or the CPU types change. Everything else is your Python code
+in assets/mobix/app.zip. So after one full build the APK is kept in build/mobix-native/shell/,
+and the next `mobix build apk` swaps app.zip inside it and signs it again: seconds, not minutes.
+`mobix build apk --clean` always does the full build.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import os
 import shutil
 import ssl
@@ -137,19 +145,15 @@ def _zip_tree(z: zipfile.ZipFile, src: Path, arc: str, skip: set[str] | None = N
             z.write(f, f"{arc}/{rel.as_posix()}" if arc else rel.as_posix())
 
 
-def stage_app(project: Path, client: Path) -> None:
-    """The project, Mobix itself and the project's packages, as assets/mobix/app.zip."""
-    from . import theme
-    from .scaffold import settings_module
-
-    theme.font_map(str(project / "assets"))
-    assets = client / "android" / "app" / "src" / "main" / "assets" / "mobix"
-    assets.mkdir(parents=True, exist_ok=True)
-    work = project / "build" / "mobix-native" / "packages"
+def install_packages(work: Path, deps: list[str]) -> None:
+    """pip install the app's packages into ``work``, only when the list changed since the last build."""
+    stamp = work / ".mobix-packages"
+    want = json.dumps({"deps": deps, "python": sys.version_info[:2]})
+    if stamp.exists() and stamp.read_text() == want:
+        return
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    deps = ["certifi", *settings.REQUIREMENTS]
     if deps:
         # Pure-Python packages work as they are; packages with C code need an Android wheel.
         result = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--target", str(work),
@@ -158,16 +162,161 @@ def stage_app(project: Path, client: Path) -> None:
             raise BuildError("Installing the app's packages failed:\n" + result.stderr[-2000:])
         for bad in list(work.rglob("*.so")) + list(work.rglob("*.pyd")):
             print(f"  ! {bad.name} is compiled for this computer, not for Android: it will not load on the phone.")
+    stamp.write_text(want)
+
+
+def stage_app(project: Path, client: Path, out: Path | None = None) -> None:
+    """The project, Mobix itself and the project's packages, as assets/mobix/app.zip (or ``out``)."""
+    from . import theme
+    from .scaffold import settings_module
+
+    theme.font_map(str(project / "assets"))
+    assets = client / "android" / "app" / "src" / "main" / "assets" / "mobix"
+    assets.mkdir(parents=True, exist_ok=True)
+    work = project / "build" / "mobix-native" / "packages"
+    install_packages(work, ["certifi", *settings.REQUIREMENTS])
     runtime = Path(__file__).parent
     main = ('"""Written by mobix build: starts the app on the phone."""\nimport os\n\n'
             f'os.environ.setdefault("MOBIX_SETTINGS_MODULE", "{settings_module(project)}")\n\n'
             "import mobix\n\nmobix.run()\n")
-    with zipfile.ZipFile(assets / "app.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(out or assets / "app.zip", "w", zipfile.ZIP_DEFLATED) as z:
         _zip_tree(z, project, "")
         if not (project / "main.py").exists():
             z.writestr("main.py", main)
         _zip_tree(z, runtime, "mobix", skip={"templates", "client", "fonts", "webadmin.py", "build.py"})
-        _zip_tree(z, work, "site-packages")
+        _zip_tree(z, work, "site-packages", skip={".mobix-packages"})
+
+
+# ----------------------------------------------------------------------------- the C bridge
+
+BRIDGE_URL = "https://github.com/xudikk/mobix/releases/download/v{version}/libmobixpy-py{py}-{abi}.so"
+
+
+def prebuilt_bridge(abi: str) -> Path | None:
+    """libmobixpy.so built by Mobix's release for this CPU type, so this computer needs no NDK.
+
+    Looked for in $MOBIX_BRIDGE_DIR/<abi>/, then ~/.mobix/bridge/, then downloaded once (a few KB)
+    from the GitHub Release of this Mobix version. None: Gradle compiles it (and fetches the NDK).
+    """
+    from . import __version__
+
+    py = ".".join(PYTHON_VERSION.split(".")[:2])
+    own = os.environ.get("MOBIX_BRIDGE_DIR")
+    if own:
+        f = Path(own) / abi / "libmobixpy.so"
+        return f if f.exists() else None
+    dest = Path.home() / ".mobix" / "bridge" / f"{__version__}-py{py}" / abi / "libmobixpy.so"
+    if dest.exists():
+        return dest
+    if os.environ.get("MOBIX_NO_DOWNLOAD") == "1":
+        return None
+    url = BRIDGE_URL.format(version=__version__, py=py, abi=abi)
+    try:
+        with urllib.request.urlopen(url, timeout=30, context=_ctx()) as res:
+            data = res.read()
+    except Exception:   # an unreleased Mobix, offline: Gradle builds the bridge itself
+        return None
+    if not data.startswith(b"\x7fELF"):
+        return None
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_suffix(".part")
+    part.write_bytes(data)
+    part.replace(dest)
+    return dest
+
+
+# ------------------------------------------------------------------------- fast rebuilds
+
+def _tree_digest(root: Path) -> str:
+    h = hashlib.sha256()
+    skip = {"build", ".dart_tool", ".gradle", "jniLibs", "assets", "python", "ephemeral"}
+    for f in sorted(root.rglob("*")):
+        rel = f.relative_to(root)
+        if f.is_file() and not skip.intersection(rel.parts):
+            h.update(rel.as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def shell_key(archs: list[str], universal: bool) -> str:
+    """Everything that ends up in the APK except your Python code. Same key: the Flutter build can be reused."""
+    from . import __version__
+    from .toolchain import FLUTTER_VERSION
+
+    parts = {"mobix": __version__, "client": _tree_digest(client_source()), "flutter": FLUTTER_VERSION,
+             "python": PYTHON_VERSION, "stdlib_skip": sorted(STDLIB_SKIP), "archs": archs, "universal": universal,
+             "id": settings.APP_ID, "name": settings.APP_NAME, "version": str(settings.VERSION),
+             "build": int(settings.BUILD_NUMBER), "format": 1}
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+
+
+def _build_tools(env: dict[str, str]) -> tuple[Path, Path] | None:
+    """zipalign and apksigner from the Android SDK's build tools (the newest installed)."""
+    sdk = env.get("ANDROID_HOME")
+    if not sdk:
+        return None
+    win = os.name == "nt"
+    for d in sorted((Path(sdk) / "build-tools").glob("*"), reverse=True):
+        za, signer = d / ("zipalign.exe" if win else "zipalign"), d / ("apksigner.bat" if win else "apksigner")
+        if za.exists() and signer.exists():
+            return za, signer
+    return None
+
+
+def _debug_keystore() -> Path | None:
+    home = os.environ.get("ANDROID_USER_HOME") or str(Path.home() / ".android")
+    ks = Path(home) / "debug.keystore"
+    return ks if ks.exists() else None
+
+
+SIGNATURE_FILES = (".SF", ".RSA", ".DSA", ".EC")
+
+
+def repack(shell: Path, app_zip: Path, out: Path, tools: tuple[Path, Path], env: dict[str, str],
+           signing: dict[str, str] | None) -> None:
+    """``shell`` with assets/mobix/app.zip replaced, aligned and signed again, written to ``out``."""
+    zipalign, apksigner = tools
+    tmp = out.with_name(out.name + ".unaligned")
+    aligned = out.with_name(out.name + ".aligned")
+    new = app_zip.read_bytes()
+    with zipfile.ZipFile(shell) as zin, zipfile.ZipFile(tmp, "w") as zout:
+        for info in zin.infolist():
+            name = info.filename
+            if name.startswith("META-INF/") and (name.endswith(SIGNATURE_FILES) or name == "META-INF/MANIFEST.MF"):
+                continue   # the old signature: apksigner writes a new one
+            item = zipfile.ZipInfo(name, date_time=info.date_time)
+            item.compress_type = info.compress_type
+            item.external_attr = info.external_attr
+            zout.writestr(item, new if name == "assets/mobix/app.zip" else zin.read(info))
+    run = lambda cmd: subprocess.run([str(c) for c in cmd], env=env, capture_output=True, text=True)  # noqa: E731
+    r = run([zipalign, "-P", "16", "-f", "4", tmp, aligned])
+    if r.returncode != 0:   # build tools older than 35 have no -P (16 KB pages)
+        r = run([zipalign, "-f", "4", tmp, aligned])
+    tmp.unlink(missing_ok=True)
+    if r.returncode != 0:
+        raise BuildError("zipalign failed:\n" + (r.stderr or r.stdout)[-1500:])
+    if signing:
+        cmd = [apksigner, "sign", "--ks", signing["keystore"], "--ks-key-alias", signing["alias"],
+               "--ks-pass", "env:MOBIX_SIGN_PASSWORD", "--key-pass", "env:MOBIX_SIGN_PASSWORD"]
+    else:
+        ks = _debug_keystore()
+        if ks is None:
+            raise BuildError("No debug keystore (~/.android/debug.keystore) to sign with.")
+        cmd = [apksigner, "sign", "--ks", ks, "--ks-key-alias", "androiddebugkey", "--ks-pass", "pass:android",
+               "--key-pass", "pass:android"]
+    r = run([*cmd, "--out", out, aligned])
+    aligned.unlink(missing_ok=True)
+    if r.returncode != 0:
+        raise BuildError("apksigner failed:\n" + (r.stderr or r.stdout)[-1500:])
+    Path(str(out) + ".idsig").unlink(missing_ok=True)   # v4 signature file, only for `adb install --incremental`
+
+
+def _print_outputs(project: Path, files: list[Path], started: float) -> None:
+    import time
+
+    for f in files:
+        print(f"  ✔ {f.relative_to(project)}  ({f.stat().st_size / 1_000_000:.1f} MB)")
+    minutes, seconds = divmod(int(time.monotonic() - started), 60)
+    print(f"  Built in {minutes} min {seconds} s." if minutes else f"  Built in {seconds} s.")
 
 
 def build_native(project: Path, target: str = "apk", archs: list[str] | None = None,
@@ -177,6 +326,7 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
 
     from .build import ask_password, signing_config
 
+    started = time.monotonic()
     if target not in ("apk", "aab"):
         raise BuildError(f"Unknown target '{target}'. Use 'apk' or 'aab'.")
     wanted = archs or ["arm64-v8a"]
@@ -195,20 +345,6 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
     client = stage / "client"
     if clean and stage.exists():
         shutil.rmtree(stage)
-    src = client_source()
-    shutil.copytree(src, client, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns("build", ".dart_tool", "jniLibs", "assets", "python"))
-    for abi in archs:
-        stage_python(client, abi)
-    stage_app(project, client)
-    platforms = ",".join(ABIS[a][1] for a in archs)
-    name = settings.APP_ID.split(".")[-1]
-    cmd = [flutter, "build", target, "--release", "--no-tree-shake-icons", "--target-platform", platforms,
-           "--build-name", str(settings.VERSION), "--build-number", str(int(settings.BUILD_NUMBER)),
-           "--android-project-arg", f"mobixAppId={settings.APP_ID}",
-           "--android-project-arg", f"mobixAppName={settings.APP_NAME}"]
-    if target == "apk" and len(archs) > 1 and not universal:
-        cmd.append("--split-per-abi")
     env = dict(tool_env)
     cfg = signing_config(project) if sign else None
     if cfg:
@@ -221,9 +357,57 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
     else:
         print("  No upload key yet: the APK gets a debug signature (fine for testing on your phone).")
         print("  Run 'mobix sign' once to make a release key for Google Play.")
+    name = settings.APP_ID.split(".")[-1]
+    dist = project / "dist"
+    shells = stage / "shell"
+    key = shell_key(archs, universal) if target == "apk" else ""
+    tools = _build_tools(env) if target == "apk" else None
+    signing = {"keystore": cfg["keystore"], "alias": cfg["alias"]} if cfg else None
+
+    # ---- fast path: only the Python code changed since the last full build
+    manifest = shells / "shells.json"
+    if (target == "apk" and tools and (signing or _debug_keystore()) and manifest.exists()
+            and os.environ.get("MOBIX_FULL_BUILD") != "1"):
+        info = json.loads(manifest.read_text())
+        if info.get("key") == key and all((shells / f).exists() for f in info["files"]):
+            print(f"  Building {settings.APP_NAME} {settings.VERSION} (APK, {', '.join(archs)}): "
+                  "only your Python code changed, the Flutter part is reused …")
+            app_zip = stage / "app.zip"
+            stage_app(project, client, out=app_zip)
+            dist.mkdir(exist_ok=True)
+            copied = []
+            for f in info["files"]:
+                dest = dist / f
+                repack(shells / f, app_zip, dest, tools, env, signing)
+                copied.append(dest)
+            _print_outputs(project, copied, started)
+            return copied
+
+    # ---- full build
+    src = client_source()
+    shutil.copytree(src, client, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("build", ".dart_tool", "jniLibs", "assets", "python"))
+    prebuilt = True
+    for abi in archs:
+        stage_python(client, abi)
+        bridge = prebuilt_bridge(abi)
+        if bridge is None:
+            prebuilt = False
+        else:
+            shutil.copy2(bridge, client / "android" / "app" / "src" / "main" / "jniLibs" / abi / "libmobixpy.so")
+    if not prebuilt:   # Gradle compiles the bridge: the NDK and CMake are downloaded on the first build
+        for abi in archs:
+            (client / "android" / "app" / "src" / "main" / "jniLibs" / abi / "libmobixpy.so").unlink(missing_ok=True)
+    stage_app(project, client)
+    platforms = ",".join(ABIS[a][1] for a in archs)
+    cmd = [flutter, "build", target, "--release", "--no-tree-shake-icons", "--target-platform", platforms,
+           "--build-name", str(settings.VERSION), "--build-number", str(int(settings.BUILD_NUMBER)),
+           "--android-project-arg", f"mobixAppId={settings.APP_ID}",
+           "--android-project-arg", f"mobixAppName={settings.APP_NAME}",
+           "--android-project-arg", f"mobixPrebuiltBridge={'true' if prebuilt else 'false'}"]
+    if target == "apk" and len(archs) > 1 and not universal:
+        cmd.append("--split-per-abi")
     print(f"  Building {settings.APP_NAME} {settings.VERSION} ({target.upper()}, {', '.join(archs)}) …")
-    started = time.monotonic()
-    subprocess.run([flutter, "pub", "get"], cwd=client, check=True, env=env, stdout=subprocess.DEVNULL)
     if subprocess.run(cmd, cwd=client, env=env).returncode != 0:
         raise BuildError("The Flutter build failed (see the output above). 'mobix doctor' checks your setup.")
     out = client / "build" / "app" / "outputs"
@@ -232,7 +416,6 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
         files = [f for f in files if f.name != "app-release.apk"] or files
     if not files:
         raise BuildError(f"The build finished but no .{target} was found in {out}")
-    dist = project / "dist"
     dist.mkdir(exist_ok=True)
     copied = []
     for f in files:
@@ -243,10 +426,15 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
         dest = dist / f"{name}-{settings.VERSION}{suffix}.{target}"
         shutil.copy2(f, dest)
         copied.append(dest)
-        print(f"  ✔ {dest.relative_to(project)}  ({dest.stat().st_size / 1_000_000:.1f} MB)")
-    minutes, seconds = divmod(int(time.monotonic() - started), 60)
-    print(f"  Built in {minutes} min {seconds} s.")
+    if target == "apk":   # keep the Flutter part for the next build
+        if shells.exists():
+            shutil.rmtree(shells)
+        shells.mkdir(parents=True)
+        for f in copied:
+            shutil.copy2(f, shells / f.name)
+        manifest.write_text(json.dumps({"key": key, "files": [f.name for f in copied]}))
+    _print_outputs(project, copied, started)
     return copied
 
 
-__all__ = ["build_native", "client_source", "android_python", "_ignore"]
+__all__ = ["build_native", "client_source", "android_python", "prebuilt_bridge", "repack", "shell_key", "_ignore"]

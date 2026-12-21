@@ -111,6 +111,31 @@ def flutter_version(root: Path) -> str | None:
 
 
 def install_flutter() -> Path:
+    """Flutter, the smallest way: a shallow git clone of this one version (about 35 MB) plus the Dart SDK
+    Flutter fetches on its first run (about 220 MB). The release archive is 1.6-1.9 GB, most of it
+    Flutter's git history; it is used only when git is missing (Flutter itself needs git anyway)."""
+    git = shutil.which("git")
+    if git and os.environ.get("MOBIX_FLUTTER_ARCHIVE") != "1":
+        home = flutter_home()
+        tmp = home.parent / f".{FLUTTER_VERSION}-clone"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        print(f"  Downloading Flutter {FLUTTER_VERSION} (about 35 MB, then the Dart SDK about 220 MB) (once) …",
+              flush=True)
+        r = subprocess.run([git, "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1",
+                            "--branch", FLUTTER_VERSION, "https://github.com/flutter/flutter.git", str(tmp)])
+        if r.returncode == 0:
+            # a branch named "stable", so Flutter reports its channel instead of "[user-branch]"
+            subprocess.run([git, "-C", str(tmp), "switch", "--quiet", "-c", "stable"], check=False)
+            shutil.rmtree(home, ignore_errors=True)
+            tmp.replace(home)
+            return find_flutter() or home / "bin" / ("flutter.bat" if _os() == "windows" else "flutter")
+        shutil.rmtree(tmp, ignore_errors=True)
+        print("  git clone failed, downloading Flutter's release archive instead.")
+    return _install_flutter_archive()
+
+
+def _install_flutter_archive() -> Path:
     base = "https://storage.googleapis.com/flutter_infra_release/releases/stable"
     name = {"linux": f"linux/flutter_linux_{FLUTTER_VERSION}-stable.tar.xz",
             "windows": f"windows/flutter_windows_{FLUTTER_VERSION}-stable.zip",
@@ -118,7 +143,7 @@ def install_flutter() -> Path:
     home = flutter_home()
     tmp = home.parent / f".{FLUTTER_VERSION}-download"
     shutil.rmtree(tmp, ignore_errors=True)
-    archive = _download(f"{base}/{name}", tmp / Path(name).name, f"Flutter {FLUTTER_VERSION} (about 1 GB)")
+    archive = _download(f"{base}/{name}", tmp / Path(name).name, f"Flutter {FLUTTER_VERSION} (about 1.9 GB)")
     _unpack(archive, tmp)
     shutil.rmtree(home, ignore_errors=True)
     (tmp / "flutter").replace(home)
@@ -245,6 +270,6 @@ def ensure() -> tuple[str, dict[str, str]]:
 def report() -> list[tuple[str, Path | None, str]]:
     """What a build needs, where it is, and how big the one-time download is (for `mobix doctor`)."""
     flutter = find_flutter()
-    return [(f"Flutter {FLUTTER_VERSION}", flutter.parent.parent if flutter else None, "about 1 GB"),
+    return [(f"Flutter {FLUTTER_VERSION}", flutter.parent.parent if flutter else None, "about 300 MB"),
             ("Android SDK", find_sdk(), "about 1 GB"),
             ("Java (JDK 17)", find_jdk(), "about 200 MB")]
