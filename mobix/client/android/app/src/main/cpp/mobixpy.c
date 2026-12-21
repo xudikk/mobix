@@ -28,9 +28,6 @@ Java_uz_neocoder_mobix_1client_PythonRunner_run(JNIEnv *env, jclass cls, jstring
     PyConfig_InitPythonConfig(&config);
     config.write_bytecode = 1;   // compiled once on the phone (files/mobix/.../__pycache__), then reused
     config.buffered_stdio = 0;
-#if defined(__ANDROID__) && PY_VERSION_HEX >= 0x030E0000
-    config.use_system_logger = 1;   // print() and tracebacks go to logcat (python.stdout / python.stderr)
-#endif
     check(PyConfig_SetString(&config, &config.home, wide(env, home)), "home");
 
     const char *p = (*env)->GetStringUTFChars(env, paths, NULL);

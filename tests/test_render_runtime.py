@@ -298,3 +298,31 @@ def test_failing_async_handler_is_reported():
         await asyncio.sleep(0.01)
         return seen
     assert [str(x) for x in asyncio.run(main())] == ["later"]
+
+
+def test_android_output_goes_to_logcat(monkeypatch):
+    """On the phone print() and tracebacks reach logcat (python.stdout / python.stderr), in 4000-byte lines."""
+    import sys
+
+    from mobix import _android
+
+    lines = []
+
+    class LibLog:
+        def __init__(self, name):
+            assert name == "liblog.so"
+
+        def __getattr__(self, name):
+            def write(prio, tag, msg):
+                lines.append((prio, tag, msg))
+            return write
+
+    monkeypatch.setattr(sys, "getandroidapilevel", lambda: 34, raising=False)
+    monkeypatch.setattr(sys, "stdout", sys.stdout)
+    monkeypatch.setattr(sys, "stderr", sys.stderr)
+    assert _android.log_to_logcat(cdll=LibLog)
+    print("salom\nikkinchi", end="")
+    sys.stdout.flush()
+    sys.stderr.write("x" * 9000 + "\n")
+    assert lines[0] == (4, b"python.stdout", b"salom") and lines[1] == (4, b"python.stdout", b"ikkinchi")
+    assert [len(m) for _, t, m in lines if t == b"python.stderr"] == [4000, 4000, 1000]

@@ -87,9 +87,16 @@ class Connection:
         with self.lock:
             return self.get().executemany(sql, rows)
 
-    def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
+    def execute(self, sql: str, params: tuple | list = ()) -> "Result":
+        """Run one statement and read its rows while holding the lock.
+
+        One sqlite3 connection is shared by the UI thread and background work (request.background,
+        WebSocket listeners). Reading a cursor's rows after the lock was released let another
+        thread's statement run on the same connection in between, and a row could come back as
+        None (a storage.get() failed with "JSON object must be str, not NoneType").
+        """
         with self.lock:
-            return self.get().execute(sql, params)
+            return Result(self.get().execute(sql, params))
 
     def close(self) -> None:
         with self.lock:
@@ -97,6 +104,32 @@ class Connection:
                 self._conn.close()
             self._conn = None
             self._path = None
+
+
+class Result:
+    """A statement's rows, read in full while the connection was locked (a cursor that is safe to keep)."""
+
+    __slots__ = ("_rows", "_next", "rowcount", "lastrowid", "description")
+
+    def __init__(self, cursor: sqlite3.Cursor) -> None:
+        self.description = cursor.description
+        self._rows = cursor.fetchall() if cursor.description is not None else []
+        self._next = 0
+        self.rowcount = cursor.rowcount
+        self.lastrowid = cursor.lastrowid
+
+    def fetchone(self) -> Any:
+        if self._next >= len(self._rows):
+            return None
+        self._next += 1
+        return self._rows[self._next - 1]
+
+    def fetchall(self) -> list:
+        rest, self._next = self._rows[self._next:], len(self._rows)
+        return rest
+
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self.fetchall())
 
 
 connection = Connection()

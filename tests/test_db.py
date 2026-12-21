@@ -103,3 +103,33 @@ def test_validation(models):
         Task.objects.create(title="x" * 101)
     with pytest.raises(ValueError):
         Task.objects.filter(title__regex="x")
+
+
+def test_threads_share_the_connection_safely(memory_db):
+    """Background work and the UI thread use one connection: rows must never come back as None."""
+    import threading
+
+    from mobix import storage
+
+    storage._reset_cache()
+    storage.set("me", {"id": "x"})
+    errors = []
+
+    def reader():
+        try:
+            for _ in range(3000):
+                assert storage.get("me") == {"id": "x"}
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    def writer():
+        for i in range(3000):
+            storage.set(f"k{i % 50}", i)
+
+    threads = [threading.Thread(target=reader) for _ in range(3)] + [threading.Thread(target=writer)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors, errors[:3]
+    storage._reset_cache()

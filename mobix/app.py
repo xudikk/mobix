@@ -518,6 +518,9 @@ def run(dev: bool | None = None) -> None:
     """Start the app. ``main.py`` of every Mobix project calls this."""
     if dev is None:
         dev = os.environ.get("MOBIX_DEV") == "1"
+    from ._android import log_to_logcat
+
+    log_to_logcat()   # on the phone: print() and tracebacks to logcat (python.stdout / python.stderr)
     project = _project_dir()
     if project not in sys.path:
         sys.path.insert(0, project)
