@@ -42,8 +42,8 @@ def launch(package: str) -> None:
     adb("shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1")
 
 
-def screen() -> list[tuple[str, tuple[int, int]]]:
-    """(label, centre) for each tappable element on the screen now."""
+def screen(package: str) -> list[tuple[str, tuple[int, int]]]:
+    """(label, centre) for each tappable element of the app on the screen now (not system dialogs)."""
     xml = adb("exec-out", "uiautomator", "dump", "/dev/tty", timeout=30)
     xml = xml[xml.find("<?xml"):xml.rfind(">") + 1] if "<?xml" in xml else ""
     if not xml:
@@ -55,6 +55,8 @@ def screen() -> list[tuple[str, tuple[int, int]]]:
     found = []
     for node in root.iter("node"):
         if node.get("clickable") != "true" and node.get("long-clickable") != "true":
+            continue
+        if node.get("package") != package:   # "System UI isn't responding" and other system windows
             continue
         b = re.findall(r"\d+", node.get("bounds", ""))
         if len(b) != 4:
@@ -75,7 +77,7 @@ def crawl(package: str, taps: int) -> int:
         if foreground() != package:
             launch(package)
             time.sleep(3)
-        items = screen()
+        items = screen(package)
         sig = hashlib.md5("|".join(sorted(k for k, _ in items)).encode()).hexdigest()[:8]
         todo = [(k, xy) for k, xy in items if f"{sig}:{k}" not in done]
         if not todo:
@@ -116,13 +118,15 @@ def problems(package: str) -> list[str]:
 
 def run(apk: str, package: str, taps: int, events: int) -> list[str]:
     print(f"== {package}  ({apk})", flush=True)
+    adb("wait-for-device", timeout=120)
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
     adb("install", "-r", apk, check=True, timeout=180)
     adb("logcat", "-c")
     launch(package)
     time.sleep(12)   # the first launch unpacks Python
     pressed = crawl(package, taps)
     print(f"  {pressed} taps on {package}", flush=True)
-    adb("shell", "monkey", "-p", package, "-s", "7", "--throttle", "200", "--pct-syskeys", "0",
+    adb("shell", "monkey", "-p", package, "-s", "7", "--throttle", "300", "--pct-syskeys", "0",
         "--pct-appswitch", "0", "--pct-anyevent", "0", "--pct-trackball", "0", "--ignore-security-exceptions",
         "-v", str(events), timeout=600)
     time.sleep(3)
