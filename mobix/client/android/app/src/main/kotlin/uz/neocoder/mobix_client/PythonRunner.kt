@@ -5,6 +5,7 @@ import android.system.Os
 import android.util.Log
 import java.io.File
 import java.net.ServerSocket
+import java.security.SecureRandom
 import java.util.zip.ZipInputStream
 
 /** Unpacks the app's Python (once per version) and runs it on its own thread. */
@@ -26,7 +27,9 @@ object PythonRunner {
     fun start(context: Context): String {
         started?.let { return it }
         val port = ServerSocket(0).use { it.localPort }
-        val address = "127.0.0.1:$port"
+        // Other apps on the phone can reach 127.0.0.1 too: only a client with this code gets the app.
+        val token = newToken()
+        val address = "127.0.0.1:$port/$token"
         started = address
         Thread({
             try {
@@ -37,6 +40,7 @@ object PythonRunner {
                 Os.setenv("MOBIX_RENDERER", "native", true)
                 Os.setenv("MOBIX_NO_LAUNCH", "1", true)
                 Os.setenv("MOBIX_PORT", port.toString(), true)
+                Os.setenv("MOBIX_TOKEN", token, true)
                 Os.setenv("MOBIX_PROJECT_DIR", app.path, true)
                 Os.setenv("MOBIX_DATA_DIR", context.filesDir.path, true)
                 Os.setenv("HOME", context.filesDir.path, true)
@@ -54,6 +58,12 @@ object PythonRunner {
             }
         }, "python").start()
         return address
+    }
+
+    private fun newToken(): String {
+        val chars = "abcdefghjkmnpqrstuvwxyz23456789"
+        val random = SecureRandom()
+        return (1..16).map { chars[random.nextInt(chars.length)] }.joinToString("")
     }
 
     /** Copies the zips in assets/mobix to files/mobix/<version> the first time this version runs. */

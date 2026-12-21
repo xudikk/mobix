@@ -153,17 +153,20 @@ def cmd_runserver(args: argparse.Namespace) -> int:
     if phone:
         from . import _ft
         if _ft.RENDERER == "native":
+            from .render.server import new_token
+            token = os.environ.setdefault("MOBIX_TOKEN", new_token())
+            address = f"{lan_ip()}:{os.environ['MOBIX_PORT']}/{token}"
             print(f"\n  \033[1m📱 On your phone\033[0m (same Wi-Fi as this computer) scan this with the camera, or open "
-                  f"Mobix Preview and enter:  \033[1;36m{lan_ip()}:{os.environ['MOBIX_PORT']}\033[0m")
+                  f"Mobix Preview and enter:\n     \033[1;36m{address}\033[0m")
             print(f"     No Mobix Preview yet? Install it once: {PREVIEW_APK.format(version=__version__)}")
             try:
                 import segno
 
-                segno.make(f"mobix://{lan_ip()}:{os.environ['MOBIX_PORT']}", error="l").terminal(compact=True, border=2)
+                segno.make(f"mobix://{address}", error="l").terminal(compact=True, border=2)
             except Exception:
                 pass
-            print("     Every save reloads the phone too. Anyone on this Wi-Fi can connect while it runs:"
-                  " use it on your own network.\n")
+            print("     Every save reloads the phone too. The code after the / is this run's pairing code:"
+                  " without it nobody else on the Wi-Fi can open your app.\n")
         else:
             print_phone_help(f"http://{lan_ip()}:{os.environ['MOBIX_PORT']}")
     if not args.no_admin and "mobix.auth" in settings.INSTALLED_APPS and "mobix.admin" in settings.INSTALLED_APPS:

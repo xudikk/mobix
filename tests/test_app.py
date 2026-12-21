@@ -125,3 +125,28 @@ def test_reloader_debounce(project, fake_page):
     assert len(calls) == 1
     assert not _relevant(str(project / "__pycache__" / "a.py"), str(project))
     assert _relevant(str(project / "assets" / "icon.png"), str(project))
+
+
+def test_prepared_project_is_used_once(project, fake_page, monkeypatch):
+    """A built app loads the project while Flutter starts; the first window uses that load."""
+    from mobix import app as mapp
+
+    mapp.prepare()
+    assert mapp._prepared
+    calls = []
+    real = mapp.load_code
+    monkeypatch.setattr(mapp, "load_code", lambda: calls.append(1) or real())
+    app = MobixApp(fake_page)
+    assert calls == [] and mapp._prepared is None      # used, not loaded twice
+    app.start()
+    assert fake_page.views
+    MobixApp(fake_page)                                 # a second window loads normally
+    assert calls == [1]
+
+
+def test_reloader_stops_with_its_window(project, fake_page):
+    app = MobixApp(fake_page, dev=True)
+    r = Reloader(app, str(project), delay=0.01)
+    r.stop()
+    r.file_changed(str(project / "app" / "views.py"))
+    assert r._timer is None and not r._changed

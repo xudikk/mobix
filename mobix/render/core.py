@@ -113,6 +113,11 @@ class PropList(list):
         self._touch()
         return self
 
+    def __imul__(self, n: Any) -> "PropList":
+        super().__imul__(n)
+        self._touch()
+        return self
+
 
 class Control:
     """Base of every control. Public attributes are its properties on the phone."""

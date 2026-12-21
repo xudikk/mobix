@@ -17,9 +17,10 @@ import 'src/window.dart';
 const protocol = 1;
 const _python = MethodChannel('mobix/python');
 
-Future<Connection> connect(String server, {int tries = 400, bool remote = false}) async {
-  final i = server.lastIndexOf(':');
-  final conn = Connection(server.substring(0, i), int.parse(server.substring(i + 1)));
+Future<Connection> connect(String server, {int tries = 400, bool remote = false, String? token}) async {
+  final at = Endpoint.parse(server);
+  token ??= at.token;
+  final conn = Connection(at.host, at.port)..remote = remote;
   // Python may still be starting: keep trying for a while.
   for (var attempt = 0;; attempt++) {
     try {
@@ -42,6 +43,7 @@ Future<Connection> connect(String server, {int tries = 400, bool remote = false}
       'height': view.physicalSize.height / view.devicePixelRatio,
       'web': false,
       'remote': remote,
+      'token': ?token,
     }
   ]);
   return conn;
@@ -64,7 +66,8 @@ Future<void> main(List<String> args) async {
     }
     server = own;                     // the app's own Python, started inside this app
   }
-  final conn = await connect(server);
+  // The preview window gets its pairing code from `mobix runserver` in an environment variable.
+  final conn = await connect(server, token: Endpoint.parse(server).token ?? Platform.environment['MOBIX_TOKEN']);
   runApp(MobixClient(connection: conn, window: window, onClosed: () => exit(0)));
 }
 
@@ -93,8 +96,7 @@ class _PreviewAppState extends State<PreviewApp> {
   }
 
   Future<void> _go() async {
-    var address = _field.text.trim().replaceFirst('mobix://', '');
-    if (!address.contains(':')) address = '$address:8550';
+    final address = Endpoint.parse(_field.text).toString();
     setState(() {
       _busy = true;
       _error = null;
@@ -120,7 +122,11 @@ class _PreviewAppState extends State<PreviewApp> {
         window: WindowSync(),
         onClosed: () => setState(() {
           _conn = null;
-          _error = 'The computer stopped the app. Connect again when it runs.';
+          // Nothing ever came: the computer closed the connection at once (a wrong pairing code).
+          _error = conn.received == 0
+              ? 'The computer refused the connection. Check the code after the / '
+                  '(it is new every time `mobix runserver --phone` starts).'
+              : 'The computer stopped the app. Connect again when it runs.';
         }),
       );
     }
@@ -134,11 +140,12 @@ class _PreviewAppState extends State<PreviewApp> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 16, children: [
               const SizedBox(height: 24),
               const Text('Mobix Preview', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
-              const Text('Run `mobix runserver --phone` on your computer and type the address it shows.'),
+              const Text('Run `mobix runserver --phone` on your computer and scan its QR code, or type the address '
+                  'it shows (with the code after the /).'),
               TextField(
                 controller: _field,
                 keyboardType: TextInputType.url,
-                decoration: const InputDecoration(labelText: 'Address', hintText: '192.168.1.20:8550'),
+                decoration: const InputDecoration(labelText: 'Address', hintText: '192.168.1.20:8550/k3m9qxa2fd'),
                 onSubmitted: (_) => _go(),
               ),
               FilledButton(onPressed: _busy ? null : _go, child: Text(_busy ? 'Connecting…' : 'Connect')),

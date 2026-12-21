@@ -149,6 +149,10 @@ class _Writer {
         _u8(0xd3);
         b.add(Uint8List(8)..buffer.asByteData().setInt64(0, v));
       }
+    } else if (v is Ref) {
+      _u8(0xd6);
+      _u8(1);
+      _u32(v.id);
     } else if (v is double) {
       _u8(0xcb);
       b.add(Uint8List(8)..buffer.asByteData().setFloat64(0, v));
@@ -201,4 +205,49 @@ Uint8List frame(dynamic value) {
   out.buffer.asByteData().setUint32(0, body.length);
   out.setRange(4, out.length, body);
   return out;
+}
+
+/// Cuts the byte stream into messages (4-byte big-endian length, then the body).
+/// Incoming chunks wait as they came: a big message (fonts sent to a phone) is copied once
+/// when it is complete, not once for every network chunk.
+class FrameReader {
+  final List<Uint8List> _chunks = [];
+  int _have = 0;
+  int _need = -1; // length of the message being received, -1 before its header
+
+  int get buffered => _have;
+
+  Uint8List _take(int n) {
+    final out = Uint8List(n);
+    var at = 0;
+    while (at < n) {
+      final c = _chunks.first;
+      final k = c.length <= n - at ? c.length : n - at;
+      out.setRange(at, at + k, c);
+      at += k;
+      if (k == c.length) {
+        _chunks.removeAt(0);
+      } else {
+        _chunks[0] = Uint8List.sublistView(c, k);
+      }
+    }
+    _have -= n;
+    return out;
+  }
+
+  void add(Uint8List chunk, void Function(Uint8List body) onBody) {
+    if (chunk.isEmpty) return;
+    _chunks.add(chunk);
+    _have += chunk.length;
+    while (true) {
+      if (_need < 0) {
+        if (_have < 4) return;
+        _need = ByteData.sublistView(_take(4)).getUint32(0);
+      }
+      if (_have < _need) return;
+      final body = _take(_need);
+      _need = -1;
+      onBody(body);
+    }
+  }
 }

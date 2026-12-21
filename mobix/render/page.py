@@ -106,6 +106,8 @@ class Session:
         self._gc_at = 2000
         self._drops: list[int] = []
         self._executor: ThreadPoolExecutor | None = None
+        self.closed = False
+        self._on_close: list[Callable[[], Any]] = []
         self.stats = {"patches": 0, "bytes": 0, "nodes_sent": 0}
         self.page = Page(self)
         self.nodes[1] = self.page
@@ -146,7 +148,7 @@ class Session:
     def _props(self, control: Control) -> dict[str, Any]:
         new = lambda c: self._ref(c, control)  # noqa: E731
         out: dict[str, Any] = {}
-        for k, v in control.__dict__.items():
+        for k, v in list(control.__dict__.items()):   # another thread may be setting properties
             if v is None or k in LOCAL or k[0] == "_":
                 continue
             out[k] = self._fonts(v) if k == "fonts" and control is self.page else encode_value(v, new)
@@ -217,11 +219,11 @@ class Session:
                 if id(v) in seen:
                     continue
                 seen.add(id(v))
-                stack.extend(x for k, x in v.__dict__.items() if k[0] != "_" and x is not None)
+                stack.extend(x for k, x in list(v.__dict__.items()) if k[0] != "_" and x is not None)
             elif isinstance(v, (list, tuple)):
                 stack.extend(v)
             elif isinstance(v, Value):
-                stack.extend(v.__dict__.values())
+                stack.extend(list(v.__dict__.values()))
             elif isinstance(v, dict):
                 stack.extend(v.values())
         for cid, c in list(self.nodes.items()):
@@ -247,10 +249,40 @@ class Session:
             self._write(msg)
 
     def _write(self, msg: Any) -> None:
+        if self.closed:          # the client went away: nothing to draw on
+            return
         data = frame(msg)
         self.stats["patches"] += 1
         self.stats["bytes"] += len(data)
         self._send(data)
+
+    # ---------------------------------------------------------------- closing
+    def add_close_hook(self, hook: Callable[[], Any]) -> None:
+        """Run ``hook`` once when the client disconnects (the window closed, the phone left)."""
+        if self.closed:
+            hook()
+        else:
+            self._on_close.append(hook)
+
+    def close(self) -> None:
+        """The client is gone: stop sending, tell the app (``page.on_disconnect``), free its work."""
+        if self.closed:
+            return
+        self.closed = True
+        handler = self.page.__dict__.get("on_disconnect")
+        hooks, self._on_close = self._on_close, []
+        if handler is not None:
+            hooks.insert(0, lambda: handler(Event(self.page, "disconnect")))
+        for hook in hooks:
+            try:
+                result = hook()
+                if inspect.isawaitable(result) and self.loop is not None and not self.loop.is_closed():
+                    asyncio.ensure_future(result, loop=self.loop)
+            except Exception:
+                log.exception("Closing hook failed")
+        if self._executor is not None:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+            self._executor = None
 
     # ---------------------------------------------------------------- events
     def handle(self, msg: list) -> None:
@@ -265,6 +297,31 @@ class Session:
             if handler is not None:
                 self.call(handler, Event(control, name, data))
             self.flush()
+        elif kind == "a" and len(msg) > 1:
+            path = str(msg[1])
+            with self.lock:
+                self._write(["a", path, self.asset_bytes(path)])
+
+    # Pictures for Mobix Preview: only files inside the project's assets folder, and not huge ones.
+    MAX_ASSET = 20 * 1024 * 1024
+
+    def asset_bytes(self, src: str) -> bytes | None:
+        """The bytes of ``src`` inside the assets folder, for a phone over Wi-Fi; None otherwise."""
+        import os
+
+        if not self.remote:                # the window and the APK read their files themselves
+            return None
+        base = os.path.realpath(getattr(self.page, "assets_dir", None) or "assets")
+        path = os.path.realpath(os.path.join(base, src.lstrip("/\\")))
+        if os.path.commonpath([base, path]) != base or not os.path.isfile(path):
+            return None                    # ../../.ssh/id_rsa and friends stay on the computer
+        try:
+            if os.path.getsize(path) > self.MAX_ASSET:
+                return None
+            with open(path, "rb") as fh:
+                return fh.read()
+        except OSError:
+            return None
 
     def _apply_event_state(self, control: Control, name: str, data: Any) -> None:
         d = control.__dict__
@@ -291,8 +348,8 @@ class Session:
                 self.run_task(handler, *args)
             else:
                 result = handler(*args)
-                if inspect.isawaitable(result):
-                    asyncio.ensure_future(result)
+                if inspect.isawaitable(result):   # e.g. lambda e: load(e) with an async load
+                    self.run_task(_awaited, result)
         except Exception:
             log.exception("Event handler failed")
 
@@ -300,6 +357,8 @@ class Session:
     def run_task(self, handler: Callable[..., Any], *args: Any, **kw: Any) -> Any:
         if self.loop is None:
             raise RuntimeError("no event loop")
+        if self.closed:
+            return None
         coro = handler(*args, **kw)
 
         async def wrapped() -> Any:
@@ -317,6 +376,8 @@ class Session:
         return asyncio.run_coroutine_threadsafe(wrapped(), self.loop)
 
     def run_thread(self, handler: Callable[..., Any], *args: Any, **kw: Any) -> None:
+        if self.closed:
+            return
         if self._executor is None:
             self._executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="mobix")
 
@@ -328,6 +389,10 @@ class Session:
             finally:
                 self.flush()
         self._executor.submit(run)
+
+
+async def _awaited(awaitable: Any) -> Any:
+    return await awaitable
 
 
 __all__ = ["Page", "Window", "Session", "PropList"]

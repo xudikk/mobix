@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import 'icons.g.dart';
+import 'remote_assets.dart';
 
 // ------------------------------------------------------------------ numbers
 double? toD(dynamic v, [double? fallback]) => v is num ? v.toDouble() : fallback;
@@ -333,6 +334,7 @@ String assetsDir = '';
 ImageProvider? imageProvider(String? src) {
   if (src == null || src.isEmpty) return null;
   if (src.startsWith('http://') || src.startsWith('https://')) return NetworkImage(src);
+  if (remoteAssets != null) return RemoteAssetImage(src); // Mobix Preview: the file is on the computer
   var path = src;
   if (!File(path).isAbsolute) path = '$assetsDir/${src.startsWith('/') ? src.substring(1) : src}';
   return FileImage(File(path));

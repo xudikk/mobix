@@ -251,7 +251,7 @@ Set `PREVIEW_DEVICE` in `settings.py` to make a device your default. On a small 
 mobix runserver --phone
 ```
 
-prints your computer's address and a QR code. On the phone (same Wi-Fi as the computer) install **Mobix Preview** once: `mobix-preview.apk` from the [GitHub release](https://github.com/xudikk/mobix/releases) of your Mobix version (the command prints the link). Scan the QR code with the camera, or open Mobix Preview and type the address, and tap Connect: the app runs on the phone at its real size, with real touch and the real keyboard, drawn by the same client as the APK you will build. The phone-shaped window opens on the computer as well. Every save reloads both. No APK of your app is built. While it runs, anyone on the same Wi-Fi can connect, so use it on your own network. `--no-window` serves phones only.
+prints your computer's address and a QR code. On the phone (same Wi-Fi as the computer) install **Mobix Preview** once: `mobix-preview.apk` from the [GitHub release](https://github.com/xudikk/mobix/releases) of your Mobix version (the command prints the link). Scan the QR code with the camera, or open Mobix Preview and type the address with its pairing code (like `192.168.1.20:8550/k3m9qxa2fd`), and tap Connect: the app runs on the phone at its real size, with real touch and the real keyboard, drawn by the same client as the APK you will build. The phone-shaped window opens on the computer as well. Every save reloads both. No APK of your app is built. The code after the `/` is new every run and only a phone that shows it gets the app, so others on the same Wi-Fi can't open it. Pictures from `assets/` are sent to the phone when it asks for them. `--no-window` serves phones only.
 
 The browser version of the old renderer is still there for a phone without Mobix Preview: `pip install "mobix[flet]"` and `mobix runserver --web --phone`.
 
@@ -425,6 +425,7 @@ def feedback(request):
 - **Errors**: tracebacks show only in `runserver`; a built app shows a short message.
 - **Redirects** after login only go to screens inside the app.
 - **Admin website**: listens on 127.0.0.1 only and refuses other Host headers (no DNS rebinding); active staff accounts only, with the same password checks and login limit; HttpOnly, SameSite=Strict session cookie of which only a hash is kept; a CSRF token and an Origin check on every form; a strict Content-Security-Policy with no scripts at all, X-Frame-Options DENY and no-store; tracebacks never reach the browser.
+- **The app's own connection**: Python and the Flutter client talk over a local socket, and a client must show a random pairing code first. In an APK the code is made on the phone at every launch, so another app on the same phone can't connect to your app's Python and read or drive its screens. `runserver --phone` prints its code in the address and QR code. Messages from a client are limited to 8 MB, and Mobix Preview can fetch pictures only from the project's `assets/` folder.
 - **Signing keys** stay outside the project; passwords are never written or printed.
 - **`mobix check`** flags placeholder app ids, a missing upload key, secrets in code (anything in an APK can be read) and permissions Google Play asks you to justify.
 

@@ -1,0 +1,14 @@
+name: shop
+description: "Plain Flutter version of the Mobix shop home screen, to compare start-up, size and memory."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

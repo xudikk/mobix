@@ -109,6 +109,17 @@ def Pressable(content: ft.Control, on_click: Callable[[Any], Any] | None = None,
               on_long_press: Callable[[Any], Any] | None = None, **kw: Any) -> ft.GestureDetector:
     """Make anything tappable with a soft press: it shrinks a little while the finger is down."""
     expand = kw.pop("expand", None)
+    if getattr(ft, "RENDERER", "native") == "native":
+        # Mobix's own client plays the press on the phone itself: the finger gets an instant
+        # answer, and Python hears only the tap (one message instead of three).
+        inner = ft.Container(content=content, expand=expand, **kw)
+        return ft.GestureDetector(
+            content=inner, press_scale=scale,
+            on_tap=on_click,
+            on_long_press_start=(lambda e: on_long_press(e)) if on_long_press else None,
+            mouse_cursor=ft.MouseCursor.CLICK if on_click else None,
+            expand=expand,
+        )
     inner = ft.Container(content=content, scale=1, animate_scale=ft.Animation(140, ft.AnimationCurve.EASE_OUT),
                          expand=expand, **kw)
 

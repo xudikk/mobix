@@ -645,7 +645,50 @@ Widget _gesture(Node n) {
   );
   final cursor = n['mouse_cursor'];
   if (cursor == 'click') w = MouseRegion(cursor: SystemMouseCursors.click, child: w);
+  final press = n.d('press_scale');
+  if (press != null) w = PressScale(scale: press, child: w);
   return w;
+}
+
+/// A soft press played on the phone itself: the child shrinks while the finger is down.
+/// Python only hears the tap, so the answer to the finger never waits for a message.
+class PressScale extends StatefulWidget {
+  final double scale;
+  final Widget child;
+  const PressScale({super.key, required this.scale, required this.child});
+
+  @override
+  State<PressScale> createState() => _PressScaleState();
+}
+
+class _PressScaleState extends State<PressScale> {
+  bool _down = false;
+
+  void _set(bool v) {
+    if (_down != v && mounted) setState(() => _down = v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // A Listener sees the finger without taking part in the gesture arena, so the tap still
+    // goes to the GestureDetector inside and scrolling still wins over a press.
+    return Listener(
+      onPointerDown: (_) => _set(true),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      onPointerMove: (e) {
+        // The finger slid off (or the list started to scroll it away): let go.
+        final size = context.size;
+        if (_down && size != null && !(Offset.zero & size).contains(e.localPosition)) _set(false);
+      },
+      child: AnimatedScale(
+        scale: _down ? widget.scale : 1,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOut,
+        child: widget.child,
+      ),
+    );
+  }
 }
 
 // ------------------------------------------------------------------ switch

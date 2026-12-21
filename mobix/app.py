@@ -53,22 +53,10 @@ class MobixApp:
     # ------------------------------------------------------------------ setup
     def load_project(self) -> None:
         """Import settings, models (auto-migrating the database) and urls."""
-        settings.reload()
-        from . import i18n
-        i18n.reset()
-        load_installed_apps()
-        models_name = settings.MODELS_MODULE
-        try:
-            importlib.import_module(models_name)
-        except ModuleNotFoundError as exc:
-            if exc.name != models_name:
-                raise
-        urlconf = importlib.import_module(settings.ROOT_URLCONF)
-        patterns = getattr(urlconf, "urlpatterns", None)
+        global _prepared
+        patterns, _prepared = _prepared, None    # loaded while the phone's Flutter was starting
         if patterns is None:
-            raise RuntimeError(f"{settings.ROOT_URLCONF}.py must define 'urlpatterns'")
-        db.migrate()
-        prune_admin()
+            patterns = load_code()
         self.router = Router(patterns)
         self.user = self._session_user()
 
@@ -394,6 +382,40 @@ class MobixApp:
         self.rerender_all()
 
 
+_prepared: list | None = None
+
+
+def load_code() -> list:
+    """Import the project (settings, apps, models, urls), migrate the database, return urlpatterns."""
+    settings.reload()
+    from . import i18n
+    i18n.reset()
+    load_installed_apps()
+    models_name = settings.MODELS_MODULE
+    try:
+        importlib.import_module(models_name)
+    except ModuleNotFoundError as exc:
+        if exc.name != models_name:
+            raise
+    urlconf = importlib.import_module(settings.ROOT_URLCONF)
+    patterns = getattr(urlconf, "urlpatterns", None)
+    if patterns is None:
+        raise RuntimeError(f"{settings.ROOT_URLCONF}.py must define 'urlpatterns'")
+    db.migrate()
+    prune_admin()
+    return list(patterns)
+
+
+def prepare() -> None:
+    """Load the project before the first client connects (the built app on a phone)."""
+    global _prepared
+    _prepared = load_code()
+    import importlib.util
+    for name in ("mobix.components",):    # what the first screen will need
+        if importlib.util.find_spec(name) is not None:
+            importlib.import_module(name)
+
+
 def material_theme(seed: str, dark: bool) -> ft.Theme:
     """The Flutter theme of the app (kept for older code; see mobix.theme)."""
     return theme.flet_theme(dark)
@@ -449,7 +471,10 @@ def run(dev: bool | None = None) -> None:
         page.data = app
         if dev:
             from .dev import start_watcher
-            start_watcher(app, project)
+            reloader = start_watcher(app, project)
+            close = getattr(getattr(page, "_session", None), "add_close_hook", None)
+            if close is not None:   # one watcher per window: stop it when that window goes away
+                close(reloader.stop)
         app.start()
 
     mode = os.environ.get("MOBIX_VIEW", "window")
@@ -461,7 +486,8 @@ def run(dev: bool | None = None) -> None:
         if mode == "web":
             raise SystemExit("Mobix's own client has no browser version yet: run with MOBIX_RENDERER=flet "
                              "for --web, or use --phone with the Mobix Preview app.")
-        ft.run(main, port=port, host=host, assets_dir=assets_dir, phones=mode == "phone")
+        ft.run(main, port=port, host=host, assets_dir=assets_dir, phones=mode == "phone",
+               prepare=None if dev else prepare)
         return
     view = ft.AppView.FLET_APP
     if mode == "web":

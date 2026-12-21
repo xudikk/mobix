@@ -2,7 +2,6 @@
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,43 +9,82 @@ import 'package:material_ui/material_ui.dart';
 import 'build.dart';
 import 'node.dart';
 import 'parse.dart';
+import 'remote_assets.dart';
 import 'theme.dart';
 import 'wire.dart';
 import 'window.dart';
+
+/// Where to connect: `host:port`, with the run's pairing code after a slash
+/// (`192.168.1.20:8550/k3m9qxa2fd`, or `mobix://192.168.1.20:8550/k3m9qxa2fd` from the QR code).
+class Endpoint {
+  final String host;
+  final int port;
+  final String? token;
+  const Endpoint(this.host, this.port, this.token);
+
+  static Endpoint parse(String text, {int defaultPort = 8550}) {
+    var t = text.trim();
+    for (final scheme in const ['mobix://', 'http://']) {
+      if (t.startsWith(scheme)) t = t.substring(scheme.length);
+    }
+    String? token;
+    final slash = t.indexOf('/');
+    if (slash >= 0) {
+      token = t.substring(slash + 1).replaceAll('/', '').trim();
+      t = t.substring(0, slash);
+    }
+    final q = t.indexOf('?');
+    if (q >= 0) t = t.substring(0, q);
+    final colon = t.lastIndexOf(':');
+    final host = colon > 0 ? t.substring(0, colon) : t;
+    final port = colon > 0 ? int.tryParse(t.substring(colon + 1)) ?? defaultPort : defaultPort;
+    return Endpoint(host, port, token == null || token.isEmpty ? null : token);
+  }
+
+  @override
+  String toString() => token == null ? '$host:$port' : '$host:$port/$token';
+}
 
 class Connection {
   final String host;
   final int port;
   Socket? _socket;
-  final _buffer = BytesBuilder(copy: false);
-  Uint8List _pending = Uint8List(0);
+  final _frames = FrameReader();
   void Function(dynamic msg)? onMessage;
   void Function()? onClosed;
+  bool _closed = false;
+  int received = 0;            // messages so far
+  bool remote = false;         // Mobix Preview over Wi-Fi: this phone can't read the computer's files
 
   Connection(this.host, this.port);
 
   Future<void> open() async {
-    _socket = await Socket.connect(host, port);
+    _socket = await Socket.connect(host, port, timeout: const Duration(seconds: 5));
     _socket!.setOption(SocketOption.tcpNoDelay, true);
-    _socket!.listen(_data, onDone: () => onClosed?.call(), onError: (_) => onClosed?.call());
+    _socket!.listen(_data, onDone: _gone, onError: (_) => _gone(), cancelOnError: true);
+  }
+
+  void _gone() {
+    if (_closed) return;
+    _closed = true;
+    onClosed?.call();
   }
 
   void _data(Uint8List chunk) {
-    _buffer.add(_pending);
-    _buffer.add(chunk);
-    var bytes = _buffer.takeBytes();
-    var at = 0;
-    while (bytes.length - at >= 4) {
-      final n = ByteData.sublistView(bytes, at, at + 4).getUint32(0);
-      if (bytes.length - at - 4 < n) break;
-      final msg = decode(Uint8List.sublistView(bytes, at + 4, at + 4 + n));
-      at += 4 + n;
-      onMessage?.call(msg);
-    }
-    _pending = at == 0 ? bytes : Uint8List.fromList(Uint8List.sublistView(bytes, at));
+    _frames.add(chunk, (body) {
+      received++;
+      onMessage?.call(decode(body));
+    });
   }
 
-  void send(dynamic msg) => _socket?.add(frame(msg));
+  void send(dynamic msg) {
+    if (!_closed) _socket?.add(frame(msg));
+  }
+
+  void close() {
+    _closed = true;
+    _socket?.destroy();
+  }
 }
 
 class MobixClient extends StatefulWidget {
@@ -76,7 +114,11 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_onKey);
     widget.connection.onMessage = _onMessage;
-    widget.connection.onClosed = widget.onClosed;
+    widget.connection.onClosed = () {
+      remoteAssets?.closed();
+      widget.onClosed();
+    };
+    remoteAssets = widget.connection.remote ? RemoteAssets(widget.connection.send) : null;
     store.addListener(_pageDefined);
   }
 
@@ -92,6 +134,9 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
     switch (msg[0]) {
       case 'p':
         store.applyPatch(msg[1] as List, msg[2] as List, msg[3] as List);
+        break;
+      case 'a':
+        if (msg.length > 2) remoteAssets?.answer(msg[1].toString(), msg[2]);
         break;
       case 'c':
         final node = store.nodes[msg[1]];

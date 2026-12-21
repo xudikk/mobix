@@ -166,7 +166,7 @@ Never block the UI thread with network calls; use request.background. Only https
 - `mobix startapp <name>`  (Django-style app: admin.py apps.py models.py tests.py urls.py views.py; added to INSTALLED_APPS and to the project urls as path("<name>/", include("<name>.urls")); tables named <name>_<model>)
 - `mobix test [app ...]`  (unittest; `from mobix.test import TestCase`; `self.open("blog:index").texts`, `.tap("text")`, `.error`; fresh in-memory DB per test)
 - `mobix shell`
-- `mobix runserver [--phone [--no-window]] [--device pixel7|iphone15|small|fold] [--no-frame] [--no-top] [--web] [--port N] [--no-admin] [--admin-port N]`  (first run downloads the preview window once, ~30 MB; --phone: install mobix-preview.apk from the GitHub release on the phone; --web needs mobix[flet])
+- `mobix runserver [--phone [--no-window]] [--device pixel7|iphone15|small|fold] [--no-frame] [--no-top] [--web] [--port N] [--no-admin] [--admin-port N]`  (first run downloads the preview window once, ~30 MB; --phone: install mobix-preview.apk from the GitHub release on the phone, then scan the QR code or type the printed address IP:PORT/CODE (the pairing code is new every run); --web needs mobix[flet])
 - `mobix admin [--port N]`  (only the admin website)
 - `mobix migrate`
 - `mobix build apk [--universal] [--debug-sign] [--arch arm64-v8a x86_64] [--clean] [--flet]`  (APK with Mobix's client and python.org's Android Python, ~37 MB; default arm64-v8a, add x86_64 for emulators; no 32-bit ARM; the first build on a computer downloads Flutter 3.47.9, Android SDK and JDK 17 once, later builds reuse them; --flet = old Flet build, needs mobix[flet])

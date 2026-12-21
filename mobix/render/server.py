@@ -9,8 +9,10 @@ installed or downloaded for this: the wire format is in mobix/render/wire.py.
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import os
+import secrets
 import platform
 import shutil
 import struct
@@ -25,6 +27,26 @@ from .wire import decode
 log = logging.getLogger("mobix.render")
 
 PROTOCOL = 1
+
+# A client message is an event: a few bytes, a long text at most. Anything bigger is refused,
+# so a stranger on the Wi-Fi can't make Python allocate gigabytes with one 4-byte header.
+MAX_MESSAGE = 8 * 1024 * 1024
+HELLO_TIMEOUT = 10.0
+
+
+_CODE = "abcdefghjkmnpqrstuvwxyz23456789"   # no 0/o, 1/l/i: easy to type from the screen
+
+
+def new_token(length: int = 10) -> str:
+    """A random pairing code the client must show before it gets the app (about 50 bits)."""
+    return "".join(secrets.choice(_CODE) for _ in range(length))
+
+
+def token_ok(expected: str | None, hello: dict) -> bool:
+    if not expected:
+        return True
+    given = hello.get("token")
+    return isinstance(given, str) and hmac.compare_digest(given.encode(), expected.encode())
 
 
 def client_path() -> Path | None:
@@ -121,14 +143,15 @@ def _mark(what: str) -> None:
 
 
 async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: str,
-                 launch: bool, ready: Callable[[int], None] | None, stay: bool = False) -> None:
+                 launch: bool, ready: Callable[[int], None] | None, stay: bool = False,
+                 token: str | None = None, prepare: Callable[[], Any] | None = None) -> None:
     loop = asyncio.get_running_loop()
     done = loop.create_future()
     clients: list[asyncio.Task] = []
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         def send(data: bytes) -> None:
-            if loop.is_closed():
+            if loop.is_closed() or writer.is_closing():
                 return
             try:
                 in_loop = asyncio.get_running_loop() is loop
@@ -137,19 +160,30 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
             if in_loop:
                 writer.write(data)
             else:
-                loop.call_soon_threadsafe(writer.write, data)
+                loop.call_soon_threadsafe(_write_open, writer, data)
 
         async def read_msg() -> Any:
             head = await reader.readexactly(4)
             (n,) = struct.unpack(">I", head)
+            if n > MAX_MESSAGE:
+                raise ConnectionError(f"message of {n} bytes refused")
             return decode(await reader.readexactly(n))
 
+        session: Session | None = None
         try:
-            hello = await read_msg()
+            try:
+                hello = await asyncio.wait_for(read_msg(), HELLO_TIMEOUT)
+            except (asyncio.TimeoutError, ValueError, IndexError, UnicodeDecodeError, struct.error):
+                return
             if not (isinstance(hello, list) and hello and hello[0] == "hello"):
-                writer.close()
                 return
             info = hello[1] if len(hello) > 1 and isinstance(hello[1], dict) else {}
+            if not token_ok(token, info):
+                peer = writer.get_extra_info("peername")
+                log.warning("Refused a client without the right token from %s", peer)
+                print(f"  ! Refused a connection from {peer[0] if peer else '?'}: wrong or missing pairing code.",
+                      flush=True)
+                return
             session = Session(send, loop, info)
             session.page.assets_dir = os.path.abspath(assets_dir)
             try:
@@ -162,14 +196,16 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
                 msg = await read_msg()
                 if isinstance(msg, list) and msg:
                     session.handle(msg)
-        except (asyncio.IncompleteReadError, ConnectionError):
+        except (asyncio.IncompleteReadError, ConnectionError, ValueError, IndexError, UnicodeDecodeError):
             pass
         finally:
+            if session is not None:
+                session.close()
             try:
                 writer.close()
             except Exception:
                 pass
-            if launch and not stay and not done.done():
+            if session is not None and launch and not stay and not done.done():
                 done.set_result(None)       # the preview window was closed: stop
 
     server = await asyncio.start_server(handle, host, port)
@@ -183,7 +219,10 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
         if exe is None:
             raise FileNotFoundError("Mobix client not found")
         args = [str(exe), "--server", f"127.0.0.1:{real_port}", "--assets", os.path.abspath(assets_dir)]
-        proc = subprocess.Popen(args)
+        env = dict(os.environ)
+        if token:
+            env["MOBIX_TOKEN"] = token      # an environment variable, not an argument: `ps` shows arguments
+        proc = subprocess.Popen(args, env=env)
 
         async def watch() -> None:
             while proc.poll() is None:
@@ -191,6 +230,14 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
             if not stay and not done.done():
                 done.set_result(None)
         clients.append(asyncio.create_task(watch()))
+    if prepare is not None:
+        # The client is still starting (a phone needs about a second for Flutter): load the
+        # project meanwhile, so its connection gets the first screen sooner.
+        try:
+            prepare()
+        except Exception:
+            log.exception("Preparing the app failed")
+        _mark("app prepared")
     try:
         if launch and not stay:
             await done
@@ -202,17 +249,27 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
             proc.terminate()
 
 
+def _write_open(writer: asyncio.StreamWriter, data: bytes) -> None:
+    if not writer.is_closing():
+        writer.write(data)
+
+
 def run(main: Callable[[Page], Any], view: Any = None, port: int = 0, host: str | None = None,
         assets_dir: str = "assets", ready: Callable[[int], None] | None = None, phones: bool = False,
-        **_: Any) -> None:
+        prepare: Callable[[], Any] | None = None, **_: Any) -> None:
     """Start the app: listen, open the client window and serve it until it closes.
 
     ``phones=True`` (``mobix runserver --phone``) also serves Mobix Preview on phones in the
     same Wi-Fi, and keeps running when the window closes (Ctrl+C stops it).
     """
     launch = os.environ.get("MOBIX_NO_LAUNCH") != "1" and (not phones or os.environ.get("MOBIX_WINDOW", "1") == "1")
+    # Every client shows a secret first: the window gets it from here, an APK from its own
+    # Android code, Mobix Preview from the QR code or the address `runserver --phone` prints.
+    # Without it any other app on the phone, or anyone on the Wi-Fi, could open the app.
+    token = os.environ.get("MOBIX_TOKEN") or new_token()
     try:
-        asyncio.run(_serve(main, host or "127.0.0.1", port, assets_dir, launch, ready, stay=phones))
+        asyncio.run(_serve(main, host or "127.0.0.1", port, assets_dir, launch, ready, stay=phones,
+                           token=token, prepare=prepare))
     except KeyboardInterrupt:
         pass
 
@@ -221,4 +278,4 @@ def available() -> bool:
     return client_path() is not None
 
 
-__all__ = ["run", "available", "client_path", "ensure_client", "PROTOCOL"]
+__all__ = ["run", "available", "client_path", "ensure_client", "new_token", "PROTOCOL"]

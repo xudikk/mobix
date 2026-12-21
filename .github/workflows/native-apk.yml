@@ -5,8 +5,8 @@ name: Native APK
 on:
   push:
     branches: [main]
-    paths: ["mobix/client/**", "mobix/render/**", "mobix/build_native.py", ".github/workflows/native-apk.yml",
-            ".github/scripts/measure_startup.py"]
+    paths: ["mobix/client/**", "mobix/render/**", "mobix/build_native.py", "mobix/app.py", "mobix/motion.py",
+            ".github/workflows/native-apk.yml", ".github/scripts/measure_startup.py", "benchmarks/flutter_baseline/**"]
   workflow_dispatch:
 
 jobs:
@@ -89,8 +89,38 @@ jobs:
           name: flet-apk
           path: shopdemo/dist/*.apk
 
+  flutter:
+    # The same shop home screen written directly in Dart: what plain Flutter costs, for comparison.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.9"
+          channel: stable
+          cache: true
+      - name: Build the plain Flutter APK
+        working-directory: benchmarks/flutter_baseline
+        run: |
+          flutter create --platforms android --org dev.mobix --project-name shop . > /dev/null
+          rm -rf test
+          start=$(date +%s)
+          flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
+          echo "Built in $(( $(date +%s) - start )) s"
+          mkdir -p dist && cp build/app/outputs/flutter-apk/app-*-release.apk dist/
+          for f in dist/*.apk; do echo "SIZE $(basename "$f") $(stat -c %s "$f")"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flutter-apk
+          path: benchmarks/flutter_baseline/dist/*.apk
+
   emulator:
-    needs: [native, flet]
+    needs: [native, flet, flutter]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -124,3 +154,4 @@ jobs:
             python .github/scripts/measure_startup.py "$(ls apks/native-apk/*x86_64*.apk | head -1)" native 4
             python .github/scripts/measure_startup.py "$(ls apks/flet-apk/*x86_64*.apk | head -1)" flet-again 3
             python .github/scripts/measure_startup.py "$(ls apks/native-apk/*x86_64*.apk | head -1)" native-again 3
+            python .github/scripts/measure_startup.py "$(ls apks/flutter-apk/*x86_64*.apk | head -1)" flutter 4

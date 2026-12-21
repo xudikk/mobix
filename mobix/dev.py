@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import threading
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .app import MobixApp
@@ -41,9 +41,23 @@ class Reloader:
         self._timer: threading.Timer | None = None
         self._changed: set[str] = set()
         self._lock = threading.Lock()
+        self.observer: Any = None
+        self.stopped = False
+
+    def stop(self) -> None:
+        """The window closed: stop watching (each window has its own watcher)."""
+        self.stopped = True
+        with self._lock:
+            if self._timer:
+                self._timer.cancel()
+        if self.observer is not None:
+            try:
+                self.observer.stop()
+            except Exception:
+                pass
 
     def file_changed(self, path: str) -> None:
-        if not _relevant(path, self.root):
+        if self.stopped or not _relevant(path, self.root):
             return
         with self._lock:
             self._changed.add(os.path.relpath(path, self.root))
@@ -54,6 +68,8 @@ class Reloader:
             self._timer.start()
 
     def _fire(self) -> None:
+        if self.stopped:
+            return
         with self._lock:
             changed, self._changed = sorted(self._changed), set()
         app = self.app
@@ -89,5 +105,6 @@ def start_watcher(app: MobixApp, root: str) -> Reloader:
     observer.schedule(Handler(), root, recursive=True)
     observer.daemon = True
     observer.start()
+    reloader.observer = observer
     print(f"  Watching {root} for changes. Save a file and the preview updates.", flush=True)
     return reloader

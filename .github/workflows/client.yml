@@ -57,6 +57,7 @@ jobs:
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
+          if [ "${{ matrix.target }}" = linux ]; then flutter test; fi
           flutter build ${{ matrix.target }} --release --no-tree-shake-icons
       - name: Package
         shell: bash
