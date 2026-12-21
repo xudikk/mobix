@@ -4,11 +4,8 @@ name: Emulator UI
 # through each one in an Android emulator (every tappable element uiautomator sees, then Android's
 # monkey) and fails on any Python traceback or crash in logcat.
 on:
-  push:
-    branches: [main]
-    paths: ["mobix/templates/**", "mobix/app.py", "mobix/screens.py", "mobix/components.py", "mobix/render/**",
-            "mobix/client/**", "mobix/realtime.py", "mobix/db.py", "mobix/build_native.py", "examples/livechat/**",
-            ".github/workflows/emulator-ui.yml", ".github/scripts/ui_crawl.py"]
+  # On demand while it is being made reliable (uiautomator stalls on screens that keep animating);
+  # then it runs on every push again.
   workflow_dispatch:
 
 jobs:

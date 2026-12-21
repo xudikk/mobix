@@ -44,7 +44,7 @@ def launch(package: str) -> None:
 
 def screen(package: str) -> list[tuple[str, tuple[int, int]]]:
     """(label, centre) for each tappable element of the app on the screen now (not system dialogs)."""
-    xml = adb("exec-out", "uiautomator", "dump", "/dev/tty", timeout=30)
+    xml = adb("exec-out", "uiautomator", "dump", "/dev/tty", timeout=20)
     xml = xml[xml.find("<?xml"):xml.rfind(">") + 1] if "<?xml" in xml else ""
     if not xml:
         return []
@@ -95,8 +95,8 @@ def crawl(package: str, taps: int) -> int:
     return pressed
 
 
-def problems(package: str) -> list[str]:
-    log = adb("logcat", "-d", "-v", "brief", timeout=60).splitlines()
+def problems(package: str, log_file: str) -> list[str]:
+    log = open(log_file, errors="replace").read().splitlines()
     block = []
     for line in log:
         if "python.stderr" in line or "AndroidRuntime" in line or "mobix" in line:
@@ -117,25 +117,43 @@ def problems(package: str) -> list[str]:
 
 
 def run(apk: str, package: str, taps: int, events: int) -> list[str]:
+    """Monkey first (it needs nothing from the screen), then the element-by-element taps.
+
+    logcat is written to a file the whole time, so a device that stops answering adb later
+    (uiautomator waits for an idle screen, which a running animation never gives) still leaves
+    everything the app printed.
+    """
     print(f"== {package}  ({apk})", flush=True)
     adb("wait-for-device", timeout=120)
     adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
     adb("install", "-r", apk, check=True, timeout=180)
     adb("logcat", "-c")
-    launch(package)
-    time.sleep(12)   # the first launch unpacks Python
-    pressed = crawl(package, taps)
-    print(f"  {pressed} taps on {package}", flush=True)
-    adb("shell", "monkey", "-p", package, "-s", "7", "--throttle", "300", "--pct-syskeys", "0",
-        "--pct-appswitch", "0", "--pct-anyevent", "0", "--pct-trackball", "0", "--ignore-security-exceptions",
-        "-v", str(events), timeout=600)
-    time.sleep(3)
-    found = problems(package)
-    print(f"  monkey: {events} events; {len(found)} problem(s)", flush=True)
+    log_file = f"logcat-{package}.txt"
+    logcat = subprocess.Popen(["adb", "logcat", "-v", "brief"], stdout=open(log_file, "w"), stderr=subprocess.STDOUT)
+    try:
+        launch(package)
+        time.sleep(12)   # the first launch unpacks Python
+        out = adb("shell", "monkey", "-p", package, "-s", "7", "--throttle", "250", "--pct-syskeys", "0",
+                  "--pct-appswitch", "0", "--pct-anyevent", "0", "--pct-trackball", "0",
+                  "--ignore-security-exceptions", "-v", str(events), timeout=900)
+        done = re.search(r"Events injected: (\d+)", out)
+        print(f"  monkey: {done.group(1) if done else '?'} of {events} events", flush=True)
+        if done is None or int(done.group(1)) < events:
+            print("  ! monkey stopped early:\n" + out[-1500:], flush=True)
+        pressed = crawl(package, taps)
+        print(f"  {pressed} element taps", flush=True)
+        time.sleep(3)
+    finally:
+        logcat.terminate()
+    found = problems(package, log_file)
+    lines = sum(1 for _ in open(log_file, errors="replace"))
+    print(f"  {len(found)} problem(s); {lines} logcat lines read", flush=True)
+    if not any(package in line or "python.std" in line for line in open(log_file, errors="replace")):
+        found.append(f"nothing from {package} in logcat: the app may not have started")
     for f in found:
         print(f)
         print("-" * 60, flush=True)
-    adb("uninstall", package)
+    adb("uninstall", package, timeout=60)
     return found
 
 
