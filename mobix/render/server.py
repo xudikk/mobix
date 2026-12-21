@@ -9,10 +9,8 @@ installed or downloaded for this: the wire format is in mobix/render/wire.py.
 from __future__ import annotations
 
 import asyncio
-import hmac
 import logging
 import os
-import secrets
 import platform
 import shutil
 import struct
@@ -39,6 +37,8 @@ _CODE = "abcdefghjkmnpqrstuvwxyz23456789"   # no 0/o, 1/l/i: easy to type from t
 
 def new_token(length: int = 10) -> str:
     """A random pairing code the client must show before it gets the app (about 50 bits)."""
+    import secrets     # here, not at the top: an APK gets its code from Android and skips this import
+
     return "".join(secrets.choice(_CODE) for _ in range(length))
 
 
@@ -46,7 +46,12 @@ def token_ok(expected: str | None, hello: dict) -> bool:
     if not expected:
         return True
     given = hello.get("token")
-    return isinstance(given, str) and hmac.compare_digest(given.encode(), expected.encode())
+    if not isinstance(given, str) or len(given) != len(expected):
+        return False
+    diff = 0                     # constant time: every character is compared, whatever matches
+    for a, b in zip(given, expected):
+        diff |= ord(a) ^ ord(b)
+    return diff == 0
 
 
 def client_path() -> Path | None:
