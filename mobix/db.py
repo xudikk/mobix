@@ -28,7 +28,7 @@ from .conf import data_dir, settings
 
 __all__ = [
     "Model", "Field", "AutoField", "CharField", "TextField", "IntegerField",
-    "FloatField", "BooleanField", "DateTimeField", "JSONField", "ForeignKey",
+    "FloatField", "BooleanField", "DateField", "DateTimeField", "JSONField", "ForeignKey",
     "QuerySet", "connection", "migrate", "registry", "atomic", "DoesNotExist",
     "MultipleObjectsReturned",
 ]
@@ -282,6 +282,20 @@ class BooleanField(Field):
 
     def from_db(self, value: Any) -> Any:
         return None if value is None else bool(value)
+
+
+class DateField(Field):
+    """A day without a time: ``due = db.DateField(null=True)``. Reads and writes ``datetime.date``."""
+
+    def to_db(self, value: Any) -> Any:
+        if isinstance(value, _dt.datetime):
+            value = value.date()
+        if isinstance(value, _dt.date):
+            return value.isoformat()
+        return _dt.date.fromisoformat(value).isoformat() if value else None
+
+    def from_db(self, value: Any) -> Any:
+        return _dt.date.fromisoformat(value) if isinstance(value, str) and value else value or None
 
 
 class DateTimeField(Field):

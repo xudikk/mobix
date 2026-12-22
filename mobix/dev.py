@@ -34,7 +34,7 @@ def _relevant(path: str, root: str) -> bool:
 class Reloader:
     """Debounces file events and asks the app to reload on its own event loop."""
 
-    def __init__(self, app: MobixApp, root: str, delay: float = 0.25) -> None:
+    def __init__(self, app: MobixApp, root: str, delay: float = 0.08) -> None:
         self.app = app
         self.root = root
         self.delay = delay

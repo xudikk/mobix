@@ -30,6 +30,6 @@ mobix runserver --usb        # over the USB cable: no Wi-Fi, no firewall, opens 
 - *Windows Firewall.* Mobix looks at its rules, and asks before it opens the port for your own network (Windows then asks you to confirm). Answering no prints the command to do it by hand.
 - *Another network.* The phone is on mobile data, a guest Wi-Fi or a VPN. The phone shows both addresses when they don't match.
 - *A router that keeps devices apart* (offices, cafés, hotels): use `--usb`.
-- *"App not installed"* when updating Mobix Preview from 0.7.3 or older: remove the old one from the phone once. From 0.7.4 on, updates install over it.
+- *"App not installed"* when updating Mobix Preview from 0.7.3 or older: remove the old one from the phone once. From 0.8.0 on, updates install over it.
 
 (The browser version of the old renderer is still there: `pip install "mobix[flet]"` and `mobix runserver --web --phone`.)

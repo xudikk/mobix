@@ -17,11 +17,16 @@ request.refresh()                       # redraw this screen in place (after cha
 request.refresh(tab="done")             # ...with a new ?query: small screen state lives in the URL
 request.toast("Saved")                  # short message at the bottom
 request.params, request.query           # URL params and ?query
+request.pick_date(on_pick)              # the calendar; on_pick gets a datetime.date (pick_time: the clock)
+request.open_url("https://…")           # also mailto:, tel:, sms:, geo:
+request.share("text"); request.copy("text"); request.haptic("light")
 ```
 
-**UI**: `mobix.ui` is the full Flutter widget set as exposed by Flet (`ui.Text`, `ui.Column`, `ui.Row`, `ui.TextField`, `ui.ListTile`, `ui.Checkbox`, `ui.FilledButton`, `ui.Icons`, `ui.Colors`, …; see [flet.dev/docs/controls](https://flet.dev/docs/controls)), plus Mobix's themed components (`ui.Surface`, `ui.ListItem`, `ui.Carousel`, `ui.LineChart`, `ui.Empty`… see [Components](../design/components.md)), `ui.Title` and `ui.Muted`.
+**UI**: `mobix.ui` is a Flutter widget set with Flet's Python API, drawn by Mobix's own client (`ui.Text`, `ui.Column`, `ui.Row`, `ui.TextField`, `ui.ListTile`, `ui.Checkbox`, `ui.FilledButton`, `ui.Icons`, `ui.Colors`, …; see [flet.dev/docs/controls](https://flet.dev/docs/controls)), plus Mobix's themed components (`ui.Surface`, `ui.ListItem`, `ui.Carousel`, `ui.LineChart`, `ui.Empty`… see [Components](../design/components.md)), `ui.Title` and `ui.Muted`.
 
-**Models**: fields `CharField`, `TextField`, `IntegerField`, `FloatField`, `BooleanField`, `DateTimeField(auto_now_add=, auto_now=)`, `JSONField`, `ForeignKey(Model)`.
+A refresh sends only what changed, so the keyboard, the cursor and the scroll position stay. Give rows that can change places a `key=`.
+
+**Models**: fields `CharField`, `TextField`, `IntegerField`, `FloatField`, `BooleanField`, `DateField`, `DateTimeField(auto_now_add=, auto_now=)`, `JSONField`, `ForeignKey(Model)`.
 
 ```python
 Note.objects.create(title="x")

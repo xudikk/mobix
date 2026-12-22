@@ -156,7 +156,26 @@ class NavigationBar(Control):
 
 NavigationBarDestination = _c("NavigationBarDestination", "navdest", ("icon", "label", "selected_icon"))
 BottomAppBar = _c("BottomAppBar", "bottomappbar", ("content",))
-NavigationDrawer = _c("NavigationDrawer", "navdrawer", ("controls",))
+NavigationDrawer = _c("NavigationDrawer", "navdrawer", ("controls",), {"controls": []})
+NavigationDrawerDestination = _c("NavigationDrawerDestination", "drawerdest", ("label", "icon", "selected_icon"))
+
+
+class Tab(Control):
+    """One tab of ``Tabs``: a label and / or icon, and what it shows."""
+    _type = "tab"
+    _args = ("label", "content", "icon")
+
+    def __init__(self, *args: Any, **kw: Any) -> None:
+        if "text" in kw:                      # the older name of label
+            kw.setdefault("label", kw.pop("text"))
+        super().__init__(*args, **kw)
+
+
+class Tabs(Control):
+    """Tabs(tabs=[Tab("New", content), Tab("Done", content)], selected_index=0, on_change=...)"""
+    _type = "tabs"
+    _args = ("tabs", "selected_index")
+    _defaults = {"tabs": [], "selected_index": 0}
 
 
 class View(Control):
@@ -184,8 +203,22 @@ class SnackBar(Control):
 
 
 class BottomSheet(Control):
+    """A panel that slides up from the bottom: ``request.page.show_dialog(ui.BottomSheet(content))``."""
     _type = "bottomsheet"
     _args = ("content",)
+
+
+class DatePicker(Control):
+    """The calendar: ``DatePicker(value=date.today(), on_change=lambda e: ...)``; ``e.control.value`` is a date.
+    Also ``first_date``, ``last_date``, ``help_text``."""
+    _type = "datepicker"
+    _args = ("value",)
+
+
+class TimePicker(Control):
+    """The clock: ``TimePicker(value=time(9, 30), on_change=...)``; ``e.control.value`` is a time."""
+    _type = "timepicker"
+    _args = ("value",)
 
 
 # ------------------------------------------------------------------ helpers used by the canvas module

@@ -62,6 +62,9 @@ class Page(Control):
 
     # dialogs and snack bars
     def show_dialog(self, dialog: Control) -> None:
+        for i in range(len(self.dialogs) - 1, -1, -1):      # closed ones are done with
+            if self.dialogs[i] is not dialog and self.dialogs[i].open is False:
+                del self.dialogs[i]
         dialog.open = True
         if not any(d is dialog for d in self.dialogs):
             self.dialogs.append(dialog)
@@ -81,6 +84,30 @@ class Page(Control):
     def close(self, control: Control) -> None:
         control.open = False
         self.update()
+
+    # the phone's own actions
+    def open_url(self, url: str) -> None:
+        """Open a link in the browser (https), the mail app (mailto:), the dialer (tel:), SMS or a map (geo:)."""
+        scheme = url.split(":", 1)[0].lower()
+        if scheme not in ("http", "https", "mailto", "tel", "sms", "geo"):
+            raise ValueError(f"open_url opens http, https, mailto, tel, sms and geo links, not {url[:40]!r}")
+        self._invoke("open_url", {"url": url})
+
+    launch_url = open_url
+
+    def copy(self, text: str) -> None:
+        """Put text on the clipboard."""
+        self._invoke("copy", {"text": str(text)})
+
+    set_clipboard = copy
+
+    def share(self, text: str, title: str | None = None) -> None:
+        """Android's share sheet (in the preview window the text goes to the clipboard)."""
+        self._invoke("share", {"text": str(text), "title": title})
+
+    def haptic(self, kind: str = "light") -> None:
+        """A short vibration: light, medium, heavy or select."""
+        self._invoke("haptic", {"kind": kind})
 
     # running code
     def run_task(self, handler: Callable[..., Any], *args: Any, **kw: Any) -> Any:
@@ -140,7 +167,9 @@ class Session:
         object.__setattr__(control, "_parent", parent)
         self.nodes[cid] = control
         control.before_update()
-        self._defs.append([cid, control._type, self._props(control)])
+        props = self._props(control)
+        object.__setattr__(control, "_sent", dict(props))
+        self._defs.append([cid, control._type, props])
         self._mounted.append(control)
         self._dirty.pop(control, None)
         return Ref(cid)
@@ -199,8 +228,19 @@ class Session:
             control.before_update()
             new = lambda c, owner=control: self._ref(c, owner)  # noqa: E731
             d = control.__dict__
-            updates.append([control._id, {n: (self._fonts(d.get(n)) if n == "fonts" and control is self.page
-                                              else encode_value(d.get(n), new)) for n in names}])
+            changes = {n: (self._fonts(d.get(n)) if n == "fonts" and control is self.page
+                           else encode_value(d.get(n), new)) for n in names}
+            sent = control._sent
+            if sent is not None:
+                if control._type == "view":       # a refreshed screen sets every part again: send what differs
+                    changes = {n: v for n, v in changes.items() if v != sent.get(n)}
+                for n, v in changes.items():
+                    if v is None:
+                        sent.pop(n, None)
+                    else:
+                        sent[n] = v
+            if changes:
+                updates.append([control._id, changes])
         if len(self.nodes) > self._gc_at:
             self._collect_garbage()
         if not self._defs and not updates and not self._drops:
@@ -329,9 +369,18 @@ class Session:
 
     def _apply_event_state(self, control: Control, name: str, data: Any) -> None:
         d = control.__dict__
+        if name == "submit":
+            object.__setattr__(control, "_sent", None)    # a sent form starts over: the next field is a new one
+        sent = control._sent
         if isinstance(data, dict):
+            if sent is not None:                 # the client already shows what the person did
+                sent.update((k, data[k]) for k in ("value", "selected_index") if data.get(k) is not None)
             if name in _VALUE_EVENTS and "value" in data:
-                d["value"] = data["value"]
+                value = data["value"]
+                if control._type in ("datepicker", "timepicker") and isinstance(value, str):
+                    from datetime import date, time
+                    value = (date if control._type == "datepicker" else time).fromisoformat(value)
+                d["value"] = value
             if "selected_index" in data:
                 d["selected_index"] = data["selected_index"]
         if control._type == "pageview" and name == "change":

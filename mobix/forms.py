@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+import datetime as _dt
 import re
 from typing import Any, Callable
 
@@ -36,7 +37,7 @@ from . import db
 
 __all__ = [
     "ValidationError", "Field", "CharField", "TextField", "EmailField", "PasswordField",
-    "IntegerField", "FloatField", "BooleanField", "ChoiceField", "Form", "ModelForm",
+    "IntegerField", "FloatField", "BooleanField", "ChoiceField", "DateField", "TimeField", "Form", "ModelForm",
 ]
 
 
@@ -212,6 +213,89 @@ class ChoiceField(Field):
         raise ValidationError(_("Choose one of the options."))
 
 
+class DateField(Field):
+    """A date, picked in a calendar. ``cleaned_data`` holds a ``datetime.date``."""
+
+    def __init__(self, min_value: _dt.date | None = None, max_value: _dt.date | None = None, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.min_value, self.max_value = min_value, max_value
+
+    icon = "CALENDAR_TODAY"
+
+    def format(self, value: Any) -> str:
+        return "" if value in (None, "") else value.strftime("%d.%m.%Y") if hasattr(value, "strftime") else str(value)
+
+    def picker(self, value: Any, on_change: Callable[[Any], None]) -> ft.Control:
+        kw = {k: v for k, v in (("first_date", self.min_value), ("last_date", self.max_value)) if v}
+        return ft.DatePicker(value=value, on_change=on_change, **kw)
+
+    def parse(self, text: str) -> Any:
+        for pattern in ("%d.%m.%Y", "%Y-%m-%d", "%d/%m/%Y"):
+            try:
+                return _dt.datetime.strptime(text, pattern).date()
+            except ValueError:
+                pass
+        raise ValidationError(_("Enter a valid date."))
+
+    def widget(self, value: Any) -> ft.Control:
+        if isinstance(value, str) and value:
+            value = self.parse(value)
+        tf = super().widget(None)
+        tf.value, tf.read_only = self.format(value), True
+        tf.suffix_icon = getattr(ft.Icons, self.icon)
+
+        def picked(e: Any) -> None:
+            tf.value = self.format(e.control.value)
+            tf.error = None
+            tf.update()
+
+        def choose(e: Any) -> None:
+            try:
+                now = self.to_python(tf.value)
+            except ValidationError:
+                now = None
+            e.page.show_dialog(self.picker(now, picked))
+        tf.on_click = choose
+        return tf
+
+    def to_python(self, value: Any) -> Any:
+        if isinstance(value, _dt.datetime):
+            return value.date()
+        if value in (None, "") or not isinstance(value, str):
+            return value or None
+        return self.parse(value.strip())
+
+    def clean(self, value: Any) -> Any:
+        value = super().clean(value)
+        if value is not None:
+            if self.min_value is not None and value < self.min_value:
+                raise ValidationError(_("Must be at least {n}.", n=self.format(self.min_value)))
+            if self.max_value is not None and value > self.max_value:
+                raise ValidationError(_("Must be at most {n}.", n=self.format(self.max_value)))
+        return value
+
+
+class TimeField(DateField):
+    """A time of day, picked on a clock. ``cleaned_data`` holds a ``datetime.time``."""
+
+    icon = "SCHEDULE"
+
+    def format(self, value: Any) -> str:
+        return value.strftime("%H:%M") if hasattr(value, "strftime") else str(value or "")
+
+    def picker(self, value: Any, on_change: Callable[[Any], None]) -> ft.Control:
+        return ft.TimePicker(value=value, on_change=on_change)
+
+    def parse(self, text: str) -> Any:
+        try:
+            return _dt.time.fromisoformat(text)
+        except ValueError:
+            raise ValidationError(_("Enter a valid time.")) from None
+
+    def to_python(self, value: Any) -> Any:
+        return self.parse(value.strip()) if isinstance(value, str) and value.strip() else value or None
+
+
 class FormBase(type):
     def __new__(mcs, name: str, bases: tuple, attrs: dict[str, Any]):
         fields: dict[str, Field] = {}
@@ -308,6 +392,8 @@ def field_for(model_field: db.Field) -> Field | None:
         return None
     if isinstance(model_field, db.DateTimeField):
         return None if (model_field.auto_now or model_field.auto_now_add) else CharField(**kw)
+    if isinstance(model_field, db.DateField):
+        return DateField(**kw)
     if isinstance(model_field, db.BooleanField):
         return BooleanField(label=kw["label"])
     if isinstance(model_field, db.IntegerField):

@@ -131,7 +131,7 @@ def test_keystore_password_never_written(project, tmp_path, monkeypatch):
 
 def test_cli_entrypoint():
     out = subprocess.run([sys.executable, "-m", "mobix", "--version"], capture_output=True, text=True)
-    assert out.stdout.strip() == "mobix 0.7.4 (by Xudoyberdi Egamberdiyev)"
+    assert out.stdout.strip() == "mobix 0.8.0 (by Xudoyberdi Egamberdiyev)"
 
 
 def test_build_commands_are_separate():

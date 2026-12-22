@@ -383,7 +383,12 @@ class Frame:
         for i in range(keep):  # screens that stay: redraw only those whose contents changed
             view, layer = self.layers[i]
             if id(view) in dirty:
-                layer.content = self._as_pagelet(view, i > 0, self.on_back)
+                content = self._as_pagelet(view, i > 0, self.on_back)
+                session = getattr(self.page, "_session", None)
+                if hasattr(session, "nodes"):
+                    from .render.reconcile import reconcile
+                    reconcile(session, [(layer.content, content)], layer)
+                layer.content = content
                 layer.bgcolor = view.bgcolor or ft.Colors.SURFACE
                 layer.gradient = self._gradient(view)
         gone, new = self.layers[keep:], views[keep:]

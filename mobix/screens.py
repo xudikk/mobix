@@ -154,6 +154,30 @@ class Request:
         """Show a short message at the bottom of the screen."""
         self.app.toast(message)
 
+    def open_url(self, url: str) -> None:
+        """Open a link: https in the browser, ``mailto:``, ``tel:``, ``sms:``, ``geo:`` in their apps."""
+        self.page.open_url(url)
+
+    def copy(self, text: str) -> None:
+        """Put text on the clipboard."""
+        self.page.copy(text)
+
+    def share(self, text: str, title: str | None = None) -> None:
+        """Android's share sheet."""
+        self.page.share(text, title)
+
+    def haptic(self, kind: str = "light") -> None:
+        """A short vibration: light, medium, heavy or select."""
+        self.page.haptic(kind)
+
+    def pick_date(self, on_pick: Any, value: Any = None, **kw: Any) -> None:
+        """The calendar: ``request.pick_date(lambda day: ...)`` gets a ``datetime.date``."""
+        self.page.show_dialog(ft.DatePicker(value=value, on_change=lambda e: on_pick(e.control.value), **kw))
+
+    def pick_time(self, on_pick: Any, value: Any = None, **kw: Any) -> None:
+        """The clock: ``request.pick_time(lambda t: ...)`` gets a ``datetime.time``."""
+        self.page.show_dialog(ft.TimePicker(value=value, on_change=lambda e: on_pick(e.control.value), **kw))
+
     def background(self, work: Any, then: Any = None, error: Any = None) -> None:
         """Run slow work (network, big queries) off the UI thread.
 

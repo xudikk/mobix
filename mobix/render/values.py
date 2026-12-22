@@ -156,6 +156,12 @@ class TextStyle(Value):
              "foreground", "letter_spacing", "word_spacing", "overflow", "baseline")
 
 
+class TextSpan(Value):
+    """A piece of a ``Text`` with its own style, and a link when it has ``url``:
+    ``ui.Text("Read the ", spans=[ui.TextSpan("terms", url="https://example.com/terms")])``"""
+    _args = ("text", "style", "spans", "url")
+
+
 class BoxShadow(Value):
     _args = ("spread_radius", "blur_radius", "color", "offset", "blur_style")
 

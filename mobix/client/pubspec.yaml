@@ -1,7 +1,7 @@
 name: mobix_client
 description: "Mobix's Flutter client: draws a Mobix app that Python describes."
 publish_to: 'none'
-version: 0.7.4+5
+version: 0.8.0+6
 
 environment:
   sdk: ^3.11.0

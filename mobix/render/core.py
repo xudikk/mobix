@@ -128,6 +128,8 @@ class Control:
     _session: Any = None              # set while the control is on screen
     _id: int | None = None
     _parent: Any = None
+    _sent: dict[str, Any] | None = None    # the properties as the client has them now
+    _last_page: Any = None            # its page, once a refreshed screen put a new control in its place
 
     def __init__(self, *args: Any, **kw: Any) -> None:
         if len(args) > len(self._args):
@@ -170,7 +172,7 @@ class Control:
     @property
     def page(self) -> Any:
         s = self._session
-        return s.page if s is not None else None
+        return s.page if s is not None else self._last_page
 
     @property
     def parent(self) -> Any:
@@ -245,4 +247,6 @@ def encode_value(v: Any, new: Callable[[Control], Ref]) -> Any:
         return v
     if callable(v):
         return True
+    if hasattr(v, "isoformat"):               # date, time, datetime
+        return v.isoformat()
     return None

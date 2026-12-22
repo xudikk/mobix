@@ -100,5 +100,7 @@
   "Try again": "Qayta urinish",
   "Back": "Orqaga",
   "This screen could not open.": "Bu ekran ochilmadi.",
-  "While opening {url}": "{url} ochilayotganda"
+  "While opening {url}": "{url} ochilayotganda",
+  "Enter a valid date.": "To'g'ri sanani kiriting.",
+  "Enter a valid time.": "To'g'ri vaqtni kiriting."
 }

@@ -125,6 +125,8 @@ def parse_value(f: db.Field, raw: str | None, lang: str) -> Any:
             return float(raw.replace(",", "."))
         if isinstance(f, db.DateTimeField):
             return _dt.datetime.fromisoformat(raw)
+        if isinstance(f, db.DateField):
+            return _dt.date.fromisoformat(raw)
         if isinstance(f, db.JSONField):
             return json.loads(raw)
     except (TypeError, ValueError):
@@ -159,6 +161,8 @@ def widget(f: db.Field, value: Any, lang: str, readonly: bool = False) -> str:
     if isinstance(f, db.DateTimeField):
         v = value.strftime("%Y-%m-%dT%H:%M") if isinstance(value, _dt.datetime) else (value or "")
         return f'<input type="datetime-local"{attrs} value="{esc(v)}">'
+    if isinstance(f, db.DateField):
+        return f'<input type="date"{attrs} value="{esc(value.isoformat() if hasattr(value, "isoformat") else value)}">'
     kind = "email" if "email" in f.name else "text"
     maxlength = f' maxlength="{f.max_length}"' if isinstance(f, db.CharField) else ""
     return f'<input type="{kind}"{attrs}{maxlength} value="{esc(value)}">'

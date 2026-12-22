@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'canvas.dart';
+import 'more.dart';
 import 'node.dart';
 import 'parse.dart';
 import 'shimmer.dart';
@@ -411,7 +412,8 @@ Widget _build(BuildContext context, Node n) {
       return DropdownNode(n);
     case 'listtile':
       return ListTile(
-        leading: childOf(n, 'leading'),
+        leading: childOf(n, 'leading') ??
+        ((Scaffold.maybeOf(context)?.hasDrawer ?? false) ? const DrawerButton() : null),
         title: childOf(n, 'title') ?? (n['title'] is String ? Text(n.s('title')!) : null),
         subtitle: childOf(n, 'subtitle') ?? (n['subtitle'] is String ? Text(n.s('subtitle')!) : null),
         trailing: childOf(n, 'trailing'),
@@ -439,10 +441,15 @@ Widget _build(BuildContext context, Node n) {
     case 'canvas':
       return CanvasNode(n);
     case 'radio':
+      return radio(n, theme);
     case 'radiogroup':
+      return RadioGroupNode(n);
     case 'badge':
+      return badge(n, theme);
     case 'navdrawer':
-      return childOf(n, 'content') ?? Text('${n.type} is not supported yet');
+      return Builder(builder: (c) => navDrawer(c, n, theme));
+    case 'tabs':
+      return TabsNode(n);
   }
   return Container(
     padding: const EdgeInsets.all(6),
@@ -563,6 +570,7 @@ TextStyle textStyleOf(BuildContext context, Node n, ThemeData theme) {
 Widget _text(BuildContext context, Node n, ThemeData theme) {
   final style = textStyleOf(context, n, theme);
   final value = n.s('value', '')!;
+  if (n['spans'] is List && (n['spans'] as List).isNotEmpty) return RichTextNode(n, style);
   if (n.b('selectable')) {
     return SelectableText(value, style: style, maxLines: n.i('max_lines'), textAlign: parseTextAlign(n['text_align']));
   }
@@ -743,7 +751,8 @@ Widget _navBar(BuildContext context, Node n, ThemeData theme) {
 PreferredSizeWidget appBar(BuildContext context, Node n, ThemeData theme) {
   final h = n.d('toolbar_height');
   return AppBar(
-    leading: childOf(n, 'leading'),
+    leading: childOf(n, 'leading') ??
+        ((Scaffold.maybeOf(context)?.hasDrawer ?? false) ? const DrawerButton() : null),
     leadingWidth: n.d('leading_width'),
     automaticallyImplyLeading: n.b('automatically_imply_leading', true),
     title: childOf(n, 'title'),
@@ -900,6 +909,7 @@ class _TextFieldNodeState extends State<TextFieldNode> {
       maxLines: multiline ? n.i('max_lines') : 1,
       minLines: multiline ? n.i('min_lines') : null,
       readOnly: n.b('read_only'),
+      onTap: n.has('click') ? () => n.fire('click') : null,
       autocorrect: n.b('autocorrect', true),
       textAlign: parseTextAlign(n['text_align']),
       style: parseTextStyle(n['text_style'], theme)?.copyWith(fontSize: n.d('text_size')) ??
@@ -935,7 +945,7 @@ class _TextFieldNodeState extends State<TextFieldNode> {
       ),
       onChanged: (v) {
         n.props['value'] = v;
-        if (n.has('change')) n.fire('change', {'value': v});
+        n.fire('change', {'value': v});     // Python reads field.value, with or without a handler
       },
       onSubmitted: (v) {
         n.props['value'] = v;
@@ -995,6 +1005,8 @@ class DropdownNode extends StatelessWidget {
       initialSelection: keys.contains(value) ? value : null,
       label: n.s('label') != null ? Text(n.s('label')!) : null,
       hintText: n.s('hint_text'),
+      errorText: n.s('error_text') ?? n.s('error'),
+      helperText: n.s('helper_text') ?? n.s('helper'),
       enabled: !n.disabled,
       expandedInsets: n['expand'] != null ? EdgeInsets.zero : null,
       width: n.d('width'),

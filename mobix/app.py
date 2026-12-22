@@ -319,12 +319,22 @@ class MobixApp:
         """Place a freshly built screen at ``index``, reusing the View that is already there."""
         request, view = built
         if index < len(self.stack):
-            old = self.stack[index][1]
+            before, old = self.stack[index]
+            if before.url.split("?")[0] == request.url.split("?")[0]:   # the same screen again
+                self._keep(old, view)
             self.stack[index] = (request, morph(old, view))
             self._dirty.add(id(old))
         else:
             self.stack.append(built)
             self._dirty.add(id(view))
+
+    def _keep(self, old: ft.View, new: ft.View) -> None:
+        """Let the new controls take the place of the old ones, so the phone redraws only what changed."""
+        session = getattr(self.page, "_session", None)
+        if session is None or not hasattr(session, "nodes"):    # the Flet renderer does its own
+            return
+        from .render.reconcile import reconcile
+        reconcile(session, [(getattr(old, p, None), getattr(new, p, None)) for p in VIEW_PARTS if p != "data"], old)
 
     def sync(self, animate: bool = True) -> None:
         views = [view for _, view in self.stack]

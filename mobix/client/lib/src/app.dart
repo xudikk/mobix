@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'build.dart';
+import 'more.dart';
 import 'node.dart';
 import 'parse.dart';
 import 'remote_assets.dart';
@@ -125,14 +126,18 @@ class Connection {
   void _data(Uint8List chunk) {
     _frames.add(chunk, (body) {
       received++;
-      final msg = decode(body);
-      if (msg is List && msg.isNotEmpty && msg[0] == 'x') {
-        refused = msg;
-        return;
-      }
-      final take = _onMessage;
-      take == null ? _early.add(msg) : take(msg);
+      deliver(decode(body));
     });
+  }
+
+  /// One message from Python, to the widgets or kept until they are there.
+  void deliver(dynamic msg) {
+    if (msg is List && msg.isNotEmpty && msg[0] == 'x') {
+      refused = msg;
+      return;
+    }
+    final take = _onMessage;
+    take == null ? _early.add(msg) : take(msg);
   }
 
   void send(dynamic msg) {
@@ -161,6 +166,8 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   final Set<int> _shownDialogs = {};
   final Map<int, Route> _dialogRoutes = {};
+  final Set<Node> _watchedDialogs = {};
+  final Set<int> _specials = {};     // open pickers and bottom sheets
   final Set<String> _loadedFonts = {};
   Node? _watchedPage;
   Node? _watchedWindow;
@@ -202,6 +209,8 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
         final args = msg.length > 3 && msg[3] is Map ? Map<String, dynamic>.from(msg[3]) : <String, dynamic>{};
         if (node?.type == 'window') {
           widget.window.method(msg[2] as String);
+        } else if (node?.type == 'page') {
+          pageMethod(msg[2] as String, args);
         } else {
           node?.invoke(msg[2] as String, args);
         }
@@ -246,27 +255,29 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
   Future<void> _loadFonts(Node page) async {
     final fonts = page['fonts'];
     if (fonts is! Map) return;
-    for (final e in fonts.entries) {
-      final key = '${e.key}=${e.value}';
-      if (_loadedFonts.contains(key)) continue;
-      _loadedFonts.add(key);
-      try {
-        final src = e.value.toString();
-        Uint8List bytes;
-        if (src.startsWith('http')) {
-          final client = HttpClient();
-          final req = await client.getUrl(Uri.parse(src));
-          final res = await req.close();
-          bytes = Uint8List.fromList(await res.expand((x) => x).toList());
-        } else {
-          final path = File(src).isAbsolute ? src : '$assetsDir/$src';
-          bytes = await File(path).readAsBytes();
-        }
-        final loader = FontLoader(e.key.toString())..addFont(Future.value(ByteData.sublistView(bytes)));
-        await loader.load();
-      } catch (err) {
-        debugPrint('Font ${e.key} not loaded: $err');
+    await Future.wait([                          // together, so the first screen waits only for the slowest
+      for (final e in fonts.entries)
+        if (_loadedFonts.add('${e.key}=${e.value}')) _loadFont(e)
+    ]);
+  }
+
+  Future<void> _loadFont(MapEntry e) async {
+    try {
+      final src = e.value.toString();
+      Uint8List bytes;
+      if (src.startsWith('http')) {
+        final client = HttpClient();
+        final req = await client.getUrl(Uri.parse(src));
+        final res = await req.close();
+        bytes = Uint8List.fromList(await res.expand((x) => x).toList());
+      } else {
+        final path = File(src).isAbsolute ? src : '$assetsDir/$src';
+        bytes = await File(path).readAsBytes();
       }
+      final loader = FontLoader(e.key.toString())..addFont(Future.value(ByteData.sublistView(bytes)));
+      await loader.load();
+    } catch (err) {
+      debugPrint('Font ${e.key} not loaded: $err');
     }
   }
 
@@ -274,24 +285,56 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
   void _syncDialogs() {
     final page = store.page;
     if (page == null) return;
-    for (final d in page.children('dialogs')) {
+    final dialogs = page.children('dialogs');
+    // Python opens and closes a dialog by its `open` property: listen to each one, not only to the page.
+    for (final d in _watchedDialogs.difference(dialogs.toSet())) {
+      d.removeListener(_dialogChanged);
+      if (_shownDialogs.contains(d.id)) _hide(d);      // taken out of the page while open
+    }
+    for (final d in dialogs) {
+      if (_watchedDialogs.add(d)) d.addListener(_dialogChanged);
+    }
+    _watchedDialogs.retainAll(dialogs);
+    for (final d in dialogs) {
       final open = d['open'] == true;
       if (open && !_shownDialogs.contains(d.id)) {
         _shownDialogs.add(d.id);
         _show(d);
       } else if (!open && _shownDialogs.contains(d.id)) {
-        _shownDialogs.remove(d.id);
-        final route = _dialogRoutes.remove(d.id);
-        if (route != null && route.isActive) _navigator.currentState?.removeRoute(route);
-        if (d.type == 'snackbar') _messenger.currentState?.hideCurrentSnackBar();
+        _hide(d);
       }
     }
+  }
+
+  // After the whole patch, and with a frame of its own: a dialog's change alone redraws nothing.
+  void _dialogChanged() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted) _syncDialogs();
+      })
+      ..scheduleFrame();
+  }
+
+  void _hide(Node d) {
+    _shownDialogs.remove(d.id);
+    final route = _dialogRoutes.remove(d.id);
+    if (route != null && route.isActive) _navigator.currentState?.removeRoute(route);
+    if (_specials.remove(d.id)) _navigator.currentState?.maybePop();
+    if (d.type == 'snackbar') _messenger.currentState?.hideCurrentSnackBar();
   }
 
   void _show(Node d) {
     final ctx = _navigator.currentContext;
     if (ctx == null) return;
     final theme = Theme.of(ctx);
+    final special = showSpecial(ctx, d, _navigator.currentState!, () {
+      _specials.remove(d.id);
+      if (_shownDialogs.remove(d.id)) d.fire('dismiss');
+    });
+    if (special) {
+      _specials.add(d.id);
+      return;
+    }
     if (d.type == 'snackbar') {
       final ctl = _messenger.currentState?.showSnackBar(SnackBar(
         content: childOf(d, 'content') ?? const SizedBox.shrink(),

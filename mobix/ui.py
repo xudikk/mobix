@@ -41,6 +41,9 @@ def __getattr__(name: str) -> Any:
     if name in _CHARTS:
         from . import charts
         return getattr(charts, name)
+    if name == "Markdown":
+        from .markdown import Markdown
+        return Markdown
     try:
         return getattr(_ft, name)
     except AttributeError:
@@ -48,7 +51,7 @@ def __getattr__(name: str) -> Any:
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(dir(_ft)) | _MOTION | _CHARTS | _COMPONENTS)
+    return sorted(set(globals()) | set(dir(_ft)) | _MOTION | _CHARTS | _COMPONENTS | {"Markdown"})
 
 
 def icon(name: str, selected: bool = False) -> Any:

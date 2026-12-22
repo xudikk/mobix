@@ -27,6 +27,7 @@ class _Page:
     def __init__(self) -> None:
         self.views: list[Any] = []
         self.dialogs: list[Any] = []
+        self.actions: list[tuple] = []
         self.web = False
         self.window = SimpleNamespace(width=None, height=None, resizable=True, always_on_top=False)
         self.title = ""
@@ -34,6 +35,11 @@ class _Page:
 
     def update(self, *controls: Any) -> None:
         pass
+
+    def __getattr__(self, name: str) -> Any:
+        if name in ("open_url", "copy", "share", "haptic"):      # recorded: page.actions == [("copy", "text")]
+            return lambda *args, **kw: self.actions.append((name, *args))
+        raise AttributeError(name)
 
     def show_dialog(self, dialog: Any) -> None:
         self.dialogs.append(dialog)

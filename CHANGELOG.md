@@ -1,6 +1,26 @@
 # Changelog
 
-## 0.7.4
+## 0.8.0
+
+**Fixes**
+
+- **Fix: what was typed into a field without `on_change` never reached Python.** `field.value` read in a button's handler, and every `forms.Form`, got the old text. The client reports each change now, with or without a handler.
+- **Fix: `page.pop_dialog()` and `dialog.open = False` did not close a dialog** (only a tap beside it did). A `BottomSheet` was drawn as a dialog; it slides up from the bottom now.
+- **Fix: `Radio`, `RadioGroup`, `Badge` and `NavigationDrawer`** were listed as supported but drew "can't draw yet". The app bar shows the menu button when a screen has a drawer. A `Dropdown` shows its `error_text`, and a `TextField` calls `on_click`.
+
+**Speed**
+
+- **`request.refresh()` sends only what changed.** A view builds all its controls again; each new one now takes the place of the one that stood there, instead of the phone throwing the screen away and laying it out from nothing. Ticking one row of a 1,000-row list sends 30 bytes instead of 209 KB. A search box keeps the keyboard and the cursor while its `on_change` refreshes the list, a list inside a screen keeps its scroll position, and `animate=` plays between the old and the new value. Give rows a `key=` when they change places.
+- A saved file is picked up 0.17 s sooner, and an app's fonts load side by side.
+
+**New**
+
+- `ui.Tabs` / `ui.Tab`, `ui.DatePicker`, `ui.TimePicker`, `ui.Markdown`, and `ui.Text(spans=[ui.TextSpan(...)])` with links, without Flet.
+- `forms.DateField`, `forms.TimeField` and `db.DateField` (a date input in the web admin).
+- `request.pick_date(...)`, `request.pick_time(...)`, `request.open_url(...)` (https, mailto, tel, sms, geo), `request.copy(...)`, `request.share(...)`, `request.haptic(...)`.
+
+**Preview on a phone and the first build**
+
 
 - **Fix: the first `mobix build apk` could fail and the second one work.** A download that was cut off halfway counted as complete, so unpacking Java, the Android tools or Python for Android stopped the build (`BadZipFile`, `IncompleteRead`); the next run downloaded it again. Downloads now continue from where they stopped, up to 6 times, are checked for their full length, and a damaged archive is downloaded again. Folders that an antivirus holds for a moment on Windows (`WinError 5`) are waited for. When Gradle itself fails because of the connection, a locked file or too little memory, Mobix says so and runs it again by itself; the whole output is kept in `build/mobix-native/build.log`.
 - **No NDK for an APK any more.** Gradle needed the Android NDK (more than 1 GB unpacked) only to take the debug symbols out of Flutter's engine; Mobix does that itself in 0.1 s, with the same size (37.4 MB). Flutter and Python for Android now download side by side with Java and the Android SDK. First build on Windows CI: 363 s → 287 s. `mobix build aab` still uses the NDK.

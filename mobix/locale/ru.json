@@ -100,5 +100,7 @@
   "Try again": "Повторить",
   "Back": "Назад",
   "This screen could not open.": "Этот экран не открылся.",
-  "While opening {url}": "При открытии {url}"
+  "While opening {url}": "При открытии {url}",
+  "Enter a valid date.": "Введите правильную дату.",
+  "Enter a valid time.": "Введите правильное время."
 }

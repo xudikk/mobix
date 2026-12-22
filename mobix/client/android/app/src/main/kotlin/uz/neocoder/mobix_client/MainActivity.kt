@@ -40,6 +40,18 @@ class MainActivity : FlutterActivity() {
                 // Mobix Preview (no Python inside): remember the computer's address between launches.
                 "lastAddress" -> result.success(getSharedPreferences("mobix", MODE_PRIVATE).getString("address", null))
                 "linkAddress" -> result.success(address(intent))
+                "openUrl" -> result.success(try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(call.arguments as String)))
+                    true
+                } catch (e: Exception) {     // no app for this kind of link
+                    false
+                })
+                "share" -> {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, call.argument<String>("text"))
+                    startActivity(Intent.createChooser(send, call.argument<String>("title")))
+                    result.success(true)
+                }
                 "device" -> result.success(android.os.Build.MODEL)
                 "saveAddress" -> {
                     getSharedPreferences("mobix", MODE_PRIVATE).edit().putString("address", call.arguments as String?).apply()

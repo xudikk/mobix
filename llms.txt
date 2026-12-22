@@ -71,18 +71,19 @@ def home(request):
 - `Screen(title="", body=[], actions=[], fab=None, navigation_bar=None, drawer=None, scroll=True, padding=16, appbar=True, tabs=[])`
 - A view may also return a list of controls, one control, or a raw `ft.View`.
 - `request.navigate(name_or_url, replace=False, **params)`, `request.back(refresh=False)`, `request.refresh()`, `request.toast(msg)`, `request.reverse(name, **params)`, `request.params`, `request.query`, `request.page` (the Page).
+- The phone: `request.pick_date(lambda day: ...)`, `request.pick_time(lambda t: ...)`, `request.open_url("https://... | mailto: | tel: | sms: | geo:")`, `request.copy(text)`, `request.share(text)`, `request.haptic("light")`. Close the open dialog with `request.page.pop_dialog()`.
 - Navigation behaves like a phone: `navigate` pushes a screen (it slides in; the one below keeps its state), `back()` pops it, `replace=True` swaps the whole stack without a transition (after login, tab switches), `refresh()` and `back(refresh=True)` redraw a screen in place. Never navigate to the screen you are on to "reload" it; call `request.refresh()`.
-- State pattern: change data (ORM), then `request.refresh()`. To update a single control in place: change it and call `control.update()`.
+- State pattern: change data (ORM), then `request.refresh()`. To update a single control in place: change it and call `control.update()`. A refresh sends only what changed and keeps focus, keyboard and scroll; give list rows that can change places a `key=`.
 - Event handlers receive one event argument `e`; `e.control` is the control (e.g. `e.control.value` for a Checkbox or TextField).
 - Errors in a view render as an error screen (red with traceback in runserver) instead of crashing.
 
 ## UI
 
-`mobix.ui` has Flutter widgets with Flet's Python API (same names and arguments, https://flet.dev/docs/controls), drawn by Mobix's own client: Text, TextField, Row, Column, Container, Stack, ListView, GridView, PageView, ListTile, Card, Chip, Badge, CircleAvatar, Checkbox, Switch, Radio/RadioGroup, Slider, Dropdown, FilledButton, FilledTonalButton, OutlinedButton, TextButton, ElevatedButton, IconButton, FloatingActionButton, NavigationBar, NavigationBarDestination, NavigationDrawer, AppBar, BottomAppBar, BottomSheet, AlertDialog, SnackBar, Image, Icon, Icons (all Material icons), Colors, ProgressRing, ProgressBar, Divider, VerticalDivider, SafeArea, Hero, AnimatedSwitcher, GestureDetector, Canvas (ui.cv shapes), Shimmer, Placeholder. Other Flet controls (Tabs, DatePicker, Markdown, WebView…) need the old renderer: `pip install "mobix[flet]"` and `MOBIX_RENDERER=flet`. Extras: `ui.Title(text)`, `ui.Muted(text)`, and the themed components below.
+`mobix.ui` has Flutter widgets with Flet's Python API (same names and arguments, https://flet.dev/docs/controls), drawn by Mobix's own client: Text, TextField, Row, Column, Container, Stack, ListView, GridView, PageView, ListTile, Card, Chip, Badge, CircleAvatar, Checkbox, Switch, Radio/RadioGroup, Slider, Dropdown, FilledButton, FilledTonalButton, OutlinedButton, TextButton, ElevatedButton, IconButton, FloatingActionButton, NavigationBar, NavigationBarDestination, NavigationDrawer, AppBar, BottomAppBar, BottomSheet, AlertDialog, SnackBar, Image, Icon, Icons (all Material icons), Colors, ProgressRing, ProgressBar, Divider, VerticalDivider, SafeArea, Hero, AnimatedSwitcher, GestureDetector, Canvas (ui.cv shapes), Shimmer, Placeholder, Tabs(tabs=[Tab("New", content), ...]), DatePicker, TimePicker, Markdown(text), Text(spans=[TextSpan(...)]). Other Flet controls (WebView, Video, Map…) need the old renderer: `pip install "mobix[flet]"` and `MOBIX_RENDERER=flet`. Extras: `ui.Title(text)`, `ui.Muted(text)`, and the themed components below.
 
 ## ORM
 
-Fields: CharField(max_length=255), TextField, IntegerField, FloatField, BooleanField, DateTimeField(auto_now_add=False, auto_now=False), JSONField, ForeignKey(OtherModel, on_delete="CASCADE"). Common options: default=, null=, unique=. Every model has an integer `id` / `pk`.
+Fields: CharField(max_length=255), TextField, IntegerField, FloatField, BooleanField, DateField, DateTimeField(auto_now_add=False, auto_now=False), JSONField, ForeignKey(OtherModel, on_delete="CASCADE"). Common options: default=, null=, unique=. Every model has an integer `id` / `pk`.
 
 ```python
 class Item(db.Model):
@@ -117,7 +118,7 @@ auth.create_user(username, password, email="", is_staff=False)   # validates pas
 auth.authenticate(username, password)   # -> User or raises auth.LoginError (throttled: 5 fails / 5 min)
 auth.login(request, user); auth.logout(request)
 
-class ContactForm(forms.Form):   # CharField, TextField, EmailField, PasswordField, IntegerField, FloatField, BooleanField, ChoiceField
+class ContactForm(forms.Form):   # CharField, TextField, EmailField, PasswordField, IntegerField, FloatField, BooleanField, ChoiceField, DateField, TimeField
     email = forms.EmailField()
     age = forms.IntegerField(min_value=13, required=False)
     def clean_email(self, value): return value        # per-field hook; clean(self) for cross-field
