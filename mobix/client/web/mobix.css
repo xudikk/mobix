@@ -1,0 +1,4 @@
+/* What shows around the phone: Flutter draws on a transparent canvas above it. */
+html, body { margin: 0; height: 100%; background: #e9eaf0; color: #55565f; font: 15px/1.5 system-ui, sans-serif; }
+#note { position: fixed; inset: 0; margin: auto; height: 3em; padding: 0 2em; text-align: center; }
+@media (prefers-color-scheme: dark) { html, body { background: #1c1c22; color: #b9bac4; } }

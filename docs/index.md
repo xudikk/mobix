@@ -12,11 +12,11 @@ Routing, models, accounts, an admin website, ready-made themes, animations and c
 </div>
 
 ```bash
-pip install mobix
-mobix new mysite                     # like django-admin startproject
+python -m pip install mobix
+python -m mobix new mysite           # like django-admin startproject
 cd mysite
 python manage.py runserver           # live phone preview + admin at http://127.0.0.1:8000/admin/
-mobix build apk                      # an APK for your phone, in dist/
+python -m mobix build apk            # an APK for your phone, in dist/
 ```
 
 ## Why Mobix

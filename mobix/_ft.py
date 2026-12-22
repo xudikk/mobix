@@ -12,7 +12,7 @@ import os
 
 
 def _default() -> str:
-    """Mobix's own client, always. Flet only when asked for (MOBIX_RENDERER=flet, --web, --flet).
+    """Mobix's own client, always. Flet only when asked for (MOBIX_RENDERER=flet, --web --phone, --flet).
 
     0.7.0 fell back to Flet whenever the own client was not downloaded yet and Flet happened to
     be installed (an old venv): the app then ran in another renderer, with Flet's own problems.

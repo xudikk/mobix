@@ -21,7 +21,7 @@ The emulator in CI has no graphics card, so every start there is slow; on a phon
 ## Onto your phone
 
 ```bash
-mobix build apk --install       # builds for the phone on the USB cable, installs the app and opens it
+python -m mobix build apk --install  # builds for the phone on the USB cable, installs the app and opens it
 ```
 
 The phone needs USB debugging (Settings → About phone → tap Build number 7 times, then Developer options). Mobix looks for it before it builds, and builds for its processor. The app's data stays when you install a new version over it.
@@ -35,8 +35,8 @@ Each project also keeps its last APK in `build/mobix-native/shell`. When only yo
 ## Signing
 
 ```bash
-mobix sign          # once per app: asks for a password, makes ~/.mobix/keys/<APP_ID>.jks
-mobix build apk     # asks for the password, signs the release APK
+python -m mobix sign  # once per app: asks for a password, makes ~/.mobix/keys/<APP_ID>.jks
+python -m mobix build apk  # asks for the password, signs the release APK
 ```
 
 The key lives in your home folder, not in the project, so it never ends up in git. The password is passed to the build tools only through their environment and is never written or printed. **Back up the `.jks` file**: Google Play accepts updates only with the same key. Without a key, `mobix build apk` uses a debug signature, which is fine for installing on your own phone. In CI, set `MOBIX_KEYSTORE` and `MOBIX_KEYSTORE_PASSWORD` from your secrets.
@@ -53,7 +53,7 @@ The key lives in your home folder, not in the project, so it never ends up in gi
 
 * **Rendering: Mobix's own Flutter client.** Screens are Python objects with Flet's familiar API (`ui.Column`, `ui.Text`, …). Mobix keeps track of what you change and sends only that to its client over a small binary protocol; the client rebuilds only those widgets. Scrolling and animations run entirely in Flutter. The same client draws the desktop preview, Mobix Preview and the APK, so what you see while coding is what ships.
 * **On the phone, Python runs inside the APK**: the official CPython Android build from python.org (PEP 738), started by a tiny C bridge. `mobix build apk` copies the client, Python, your project and the Mobix runtime into `build/mobix-native`, and runs the Flutter Android build. There is no Flet and no third-party packager in the way.
-* **Three dependencies**: `watchdog` (live reload), `certifi` (HTTPS certificates) and `segno` (the QR code). Flet is an optional extra for the old renderer: `pip install "mobix[flet]"`, then `mobix build apk --flet` or `runserver --web`.
+* **Three dependencies**: `watchdog` (live reload), `certifi` (HTTPS certificates) and `segno` (the QR code). Flet is an optional extra for the old renderer: `pip install "mobix[flet]"`, then `mobix build apk --flet`.
 * **Live reload is in-process.** A file watcher re-imports your project's modules and redraws the screens that are open in place, keeping the back stack, in tens of milliseconds. An error shows as a red screen with the traceback; fix and save, and it comes back.
 * **Why Flutter and not a Rust renderer?** Flutter's engine already draws at native speed and is what makes the apps look good; what was slow was the layer between Python and Flutter, and that is now Mobix's own. Rust is planned only for hot paths where it measurably helps (it also has to be cross-compiled for Android, so it has to earn its place).
 

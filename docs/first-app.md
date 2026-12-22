@@ -16,8 +16,8 @@ These are real screenshots of the code below. The finished project is in [`examp
 You need Python 3.10 or newer.
 
 ```bash
-pip install mobix
-mobix new books
+python -m pip install mobix
+python -m mobix new books
 cd books
 python manage.py startapp library
 ```
@@ -273,7 +273,7 @@ python manage.py test
 ## 9. Build the APK
 
 ```bash
-mobix build apk
+python -m mobix build apk
 ```
 
 The first build downloads Flutter, the Android SDK and Java once (it takes a while); later builds take about a minute. The APKs are in `dist/`: copy `books-0.1.0-arm64-v8a.apk` to your phone and open it. For Google Play: `mobix sign` once, then `mobix build aab`. See [Build, sign, publish](guide/build.md).

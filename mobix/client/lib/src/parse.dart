@@ -333,7 +333,10 @@ String assetsDir = '';
 
 ImageProvider? imageProvider(String? src) {
   if (src == null || src.isEmpty) return null;
-  if (src.startsWith('http://') || src.startsWith('https://')) return NetworkImage(src);
+  if (src.startsWith('http://') || src.startsWith('https://')) {
+    // In a browser a site may forbid reading its pictures (CORS): then the browser shows them itself.
+    return NetworkImage(src, webHtmlElementStrategy: WebHtmlElementStrategy.fallback);
+  }
   if (remoteAssets != null) return RemoteAssetImage(src); // Mobix Preview: the file is on the computer
   var path = src;
   if (!File(path).isAbsolute) path = '$assetsDir/${src.startsWith('/') ? src.substring(1) : src}';

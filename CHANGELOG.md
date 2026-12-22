@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.0
+
+**The preview opens where Windows blocks it**
+
+- **Smart App Control and company app rules no longer stop the preview.** Mobix's own window is a program without a signature, and some Windows computers refuse those. The same client then opens in an app window of Microsoft Edge or Chrome, by itself, with live reload, taps and keyboard as before; `runserver` says why in one line. Where the own window works, nothing changes.
+- **A missing window is no dead end either.** 0.9.0 and 0.7.3 were released without the file for macOS, and `runserver` ended with "Check the internet connection". It now says what is missing and opens the browser window. A Mac build that GitHub cancels while it waits for a computer is started again by itself.
+- `runserver --web` shows that browser window on request and no longer needs Flet (`--web --phone` still does).
+- The page is served to this computer only: a key that works once, a cookie scripts can't read, and a connection no other website can open.
+- **`python -m mobix ...` is the way the docs run commands now**, and `python -m pip`, `python -m django`: they need no `.exe`. `mobix ...` stays as the short form.
+
+**Fixes**
+
+- Mobix Preview on a phone showed the system's font instead of the app's own (Inter, Manrope, your `FONT`): the font files arrived but were not used.
+
+No new packages. Existing apps need no change.
+
 ## 0.9.0
 
 **Data**

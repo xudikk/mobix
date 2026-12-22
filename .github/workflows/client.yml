@@ -1,12 +1,13 @@
 name: Client
 
-# Builds Mobix's own Flutter client (the preview window) for Linux, Windows and macOS.
+# Builds Mobix's own Flutter client (the preview window) for Linux, Windows, macOS and the browser.
 # When a GitHub Release is published, the builds are attached to it, and `mobix runserver`
 # downloads the one for the computer it runs on.
 on:
   push:
     branches: [main]
-    paths: ["mobix/client/**", "mobix/render/**", ".github/workflows/client.yml", "tools/build_bridge.py"]
+    paths: ["mobix/client/**", "mobix/render/**", ".github/workflows/client.yml", ".github/scripts/browser_window.py",
+            ".github/scripts/block_program.ps1", "tools/build_bridge.py", "tools/package_web.py"]
   release:
     types: [published]
   workflow_dispatch:
@@ -37,9 +38,6 @@ jobs:
           - os: windows-latest
             target: windows
             asset: mobix-client-windows-x64.zip
-          - os: macos-latest
-            target: macos
-            asset: mobix-client-macos.zip
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -66,7 +64,6 @@ jobs:
           case "${{ matrix.target }}" in
             linux)   tar -C mobix/client/build/linux/x64/release/bundle -czf out/${{ matrix.asset }} . ;;
             windows) (cd mobix/client/build/windows/x64/runner/Release && 7z a -tzip "$GITHUB_WORKSPACE/out/${{ matrix.asset }}" . > /dev/null) ;;
-            macos)   (cd mobix/client/build/macos/Build/Products/Release && ditto -c -k --keepParent mobix_client.app "$GITHUB_WORKSPACE/out/${{ matrix.asset }}") ;;
           esac
           ls -la out
           echo "| ${{ matrix.asset }} | $(du -h out/${{ matrix.asset }} | cut -f1) |" >> "$GITHUB_STEP_SUMMARY"
@@ -82,6 +79,142 @@ jobs:
         run: gh release upload "${{ github.event.release.tag_name }}" "out/${{ matrix.asset }}" --clobber
     permissions:
       contents: write
+
+  build-macos:
+    # Apart from the others, and not on a push: GitHub often finds no macOS computer and cancels the job after
+    # 15 minutes. rerun-macos.yml then starts it again, until the release has its file.
+    if: github.event_name != 'push'
+    needs: web
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    env:
+      ASSET: mobix-client-macos.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build
+        working-directory: mobix/client
+        run: |
+          flutter pub get
+          flutter build macos --release --no-tree-shake-icons
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cd build/macos/Build/Products/Release && ditto -c -k --keepParent mobix_client.app "$GITHUB_WORKSPACE/out/$ASSET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobix-client-macos.zip
+          path: out/mobix-client-macos.zip
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "out/$ASSET" --clobber
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobix-client-web.zip
+          path: web
+      - name: Without the window, the preview opens in Chrome or Edge
+        env:
+          MOBIX_NO_DOWNLOAD: "1"
+          MOBIX_WEB_CLIENT: ${{ runner.temp }}/web
+        run: |
+          rm -rf mobix/client/build
+          unzip -q web/mobix-client-web.zip -d "$RUNNER_TEMP/web"
+          python -m pip install .
+          cd "$RUNNER_TEMP" && python -m mobix new shop -t shop
+          python "$GITHUB_WORKSPACE/.github/scripts/browser_window.py" shop "$RUNNER_TEMP/shots" "so the phone opens in"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-browser-window
+          path: ${{ runner.temp }}/shots
+
+  web:
+    # The client for a browser window: where Windows blocks mobix_client.exe, or a system has no window.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build
+        working-directory: mobix/client
+        run: |
+          flutter pub get
+          flutter build web --release --no-tree-shake-icons --no-web-resources-cdn --base-href /_mobix/
+          python3 "$GITHUB_WORKSPACE/tools/package_web.py" "$GITHUB_WORKSPACE/out/mobix-client-web.zip" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobix-client-web.zip
+          path: out/mobix-client-web.zip
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" out/mobix-client-web.zip --clobber
+
+  windows-blocked:
+    # A real Windows policy (App Control, what Smart App Control is made of) refuses the unsigned window.
+    needs: [build, web]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobix-client-windows-x64.zip
+          path: dl
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobix-client-web.zip
+          path: dl
+      - name: Mobix as pip installs it, with both previews in their places
+        run: |
+          python -m pip install .
+          $v = python -c "import mobix; print(mobix.__version__)"
+          Expand-Archive dl/mobix-client-windows-x64.zip "$HOME/.mobix/client/$v"
+          Expand-Archive dl/mobix-client-web.zip "$HOME/.mobix/client/$v-web"
+          "EXE=$HOME\.mobix\client\$v\mobix_client.exe" >> $env:GITHUB_ENV
+          Set-Location $env:RUNNER_TEMP
+          python -m mobix new shop -t shop
+      - name: Which of the programs have a signature
+        run: |
+          $files = @($env:EXE) + (Get-ChildItem (Split-Path $env:EXE) -Filter *.dll).FullName + @(
+            (Get-Command python).Source, "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+            (Join-Path (Split-Path (Get-Command python).Source) "Scripts\mobix.exe"))
+          $files | Get-AuthenticodeSignature | Format-Table Status, @{n="Signer"; e={($_.SignerCertificate.Subject -split ",")[0]}}, Path -AutoSize | Out-String -Width 200
+      - name: Without a policy Mobix's own window opens
+        working-directory: ${{ runner.temp }}
+        run: python "$env:GITHUB_WORKSPACE/.github/scripts/browser_window.py" shop shots "" --own-window
+      - name: Windows blocks the window
+        run: .github/scripts/block_program.ps1 $env:EXE
+      - name: The preview opens in Edge by itself
+        working-directory: ${{ runner.temp }}
+        run: python "$env:GITHUB_WORKSPACE/.github/scripts/browser_window.py" shop shots "Windows blocked Mobix's own window (mobix_client.exe has no signature), so the phone opens in Microsoft Edge instead."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-browser-window
+          path: ${{ runner.temp }}/shots
 
   preview-apk:
     # Mobix Preview for phones: the client without Python, connects to `mobix runserver --phone`.

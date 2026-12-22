@@ -43,8 +43,8 @@ That is all there is to it:
 ## Try it: `mobix realtime`
 
 ```bash
-mobix realtime                 # a relay on ws://<your IP>:8765/: every message goes to everyone
-mobix runserver                # the app; set REALTIME_URL = "ws://127.0.0.1:8765/"
+python -m mobix realtime       # a relay on ws://<your IP>:8765/: every message goes to everyone
+python -m mobix runserver      # the app; set REALTIME_URL = "ws://127.0.0.1:8765/"
 ```
 
 The relay is for development (no accounts, no rooms, no limits beyond 16 MB per message). On a

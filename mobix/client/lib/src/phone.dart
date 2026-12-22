@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import 'os.dart';
+
 const _phone = MethodChannel('mobix/phone');
 const _chunk = 1024 * 1024;
 
@@ -22,7 +24,7 @@ Future<void> phoneRequest(Map<String, dynamic> msg, {required bool remote, requi
   final call = msg['call'];
   void answer(Map<String, dynamic> data) => send(['e', 1, 'phone_result', {'call': call, ...data}]);
   try {
-    if (!Platform.isAndroid) {
+    if (!isAndroid) {
       answer({'error': 'unsupported', 'message': 'Only on a phone'});
       return;
     }

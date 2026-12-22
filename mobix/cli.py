@@ -43,12 +43,12 @@ def cmd_new(args: argparse.Namespace) -> int:
     print(f"  ✔ Created {args.name} in {rel} (template: {args.template}, theme: {look})")
     print(f"    {pkg}/settings.py, {pkg}/urls.py, manage.py and the app{'s' if len(apps) > 1 else ''} {', '.join(apps)}\n")
     print(f"    cd {rel}")
-    print("    python manage.py runserver         # phone preview + admin (or: mobix runserver)")
+    print("    python manage.py runserver         # phone preview + admin")
     print("    python manage.py createsuperuser   # an account for the admin")
     print("    python manage.py startapp blog     # another app")
-    print("    mobix build apk                    # APKs in dist/\n")
+    print("    python manage.py build apk         # APKs in dist/\n")
     others = ", ".join(t for t in TEMPLATES if t != args.template)
-    print(f"  Other templates: {others}  (mobix new <name> --template <name>)")
+    print(f"  Other templates: {others}  (python -m mobix new <name> --template <name>)")
     return 0
 
 
@@ -58,7 +58,7 @@ def cmd_templates(args: argparse.Namespace) -> int:
     for name, text in TEMPLATES.items():
         mark = " (default)" if name == DEFAULT_TEMPLATE else ""
         print(f"  {name:<8}{text}{mark}")
-    print("\n  Themes (mobix new <name> --theme <name>, or THEME in settings.py): clean, material, soft, glass")
+    print("\n  Themes (python -m mobix new <name> --theme <name>, or THEME in settings.py): clean, material, soft, glass")
     return 0
 
 
@@ -129,25 +129,29 @@ def cmd_runserver(args: argparse.Namespace) -> int:
             firewall = ThreadPoolExecutor(1).submit(firewall_status, port)
         os.environ["MOBIX_WINDOW"] = "0" if args.no_window else "1"
     elif args.web:
-        os.environ["MOBIX_VIEW"] = "web"
-        os.environ["MOBIX_PORT"] = str(args.port or 8550)
-    if args.web and not os.environ.get("MOBIX_RENDERER"):
+        os.environ["MOBIX_BROWSER"] = ""       # Mobix's own client in a browser window, asked for
+        if args.port:
+            os.environ["MOBIX_PORT"] = str(args.port)
+        if os.environ.get("MOBIX_RENDERER") == "flet":
+            os.environ["MOBIX_VIEW"] = "web"
+            os.environ.setdefault("MOBIX_PORT", "8550")
+    if args.web and phone and not os.environ.get("MOBIX_RENDERER"):
         import importlib.util
         if importlib.util.find_spec("flet") is None:
-            raise SystemExit("  The browser preview (--web) still uses Flet: pip install 'mobix[flet]'.\n"
+            raise SystemExit("  A phone's browser (--web --phone) needs Flet: pip install 'mobix[flet]'.\n"
                              "  For a phone, --phone with the Mobix Preview app needs nothing extra.")
         os.environ["MOBIX_RENDERER"] = "flet"
     needs_window = not (phone and args.no_window) and os.environ.get("MOBIX_NO_LAUNCH") != "1"
     if os.environ.get("MOBIX_RENDERER", "native") == "native" and needs_window:
-        from .render.server import client_path, ensure_client
-        if client_path() is None:
-            if ensure_client() is None:
-                raise SystemExit("  Mobix's preview window could not be downloaded (see above). Check the internet "
-                                 "connection and run it again.")
+        from .render.server import get_client
+        if "MOBIX_BROWSER" not in os.environ:
+            found, problem = get_client()
+            if found is None:                      # the browser window takes over, and says why
+                os.environ["MOBIX_BROWSER"] = problem
     from .conf import settings
 
     print(BANNER.format(version=__version__))
-    where = ("the browser" if args.web and not phone else
+    where = ("a browser window" if args.web and not phone else
              ("your phone on the USB cable" if args.usb else "your phone over Wi-Fi") + ("" if args.no_window else " and a phone-shaped window") if phone else
              "a phone-shaped window")
     print(f"  Running {settings.APP_NAME} from {project} in {where}. Ctrl+C to stop.")
@@ -174,7 +178,7 @@ def cmd_runserver(args: argparse.Namespace) -> int:
 
         url = start_in_background(port=args.admin_port or int(settings.ADMIN_PORT))
         if url:
-            print(f"  \033[1mAdmin (in your browser): {url}\033[0m   (no account yet? mobix createsuperuser)")
+            print(f"  \033[1mAdmin (in your browser): {url}\033[0m   (no account yet? python manage.py createsuperuser)")
     from .app import run
 
     run(dev=True)
@@ -362,7 +366,7 @@ def _warn_unmigrated() -> None:
     print("  ! Your models changed in a way that needs a migration, or people lose sight of their data:")
     for line in open_changes[:6]:
         print(f"      {line}")
-    print("    Run 'mobix makemigrations' first, then build again. (Building goes on without it.)")
+    print("    Run 'python manage.py makemigrations' first, then build again. (Building goes on without it.)")
 
 
 def cmd_sign(args: argparse.Namespace) -> int:
@@ -370,7 +374,7 @@ def cmd_sign(args: argparse.Namespace) -> int:
     from .build import create_keystore
 
     create_keystore(project, force=args.force)
-    print("  From now on 'mobix build apk' signs with this key (it asks for the password).")
+    print("  From now on 'python manage.py build apk' signs with this key (it asks for the password).")
     return 0
 
 
@@ -433,7 +437,7 @@ def cmd_createsuperuser(args: argparse.Namespace) -> int:
         break
     user = auth.create_user(username, password, email, is_staff=True, validate=False)
     print(f"  ✔ Superuser '{user.username}' created.")
-    print(f"    Admin: http://127.0.0.1:{settings.ADMIN_PORT}/admin/ (it runs with mobix runserver)")
+    print(f"    Admin: http://127.0.0.1:{settings.ADMIN_PORT}/admin/ (it runs with python manage.py runserver)")
     return 0
 
 
@@ -507,7 +511,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         issues.append("APP_ID still starts with com.example: pick your own (Google Play rejects it).")
     try:
         if not signing_config(project):
-            notes.append("No upload key yet: run 'mobix sign' before building a release.")
+            notes.append("No upload key yet: run 'python manage.py sign' before building a release.")
     except Exception as exc:
         issues.append(str(exc))
     if int(settings.PASSWORD_MIN_LENGTH) < 8:
@@ -591,7 +595,7 @@ def make_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_startapp)
 
     s = sub.add_parser("runserver", help="live preview with hot reload")
-    s.add_argument("--web", action="store_true", help="show in the browser instead of a window")
+    s.add_argument("--web", action="store_true", help="the phone in a window of your browser (Edge or Chrome) instead of Mobix's own")
     s.add_argument("--phone", action="store_true",
                    help="also run it on your phone over Wi-Fi (prints a QR code to scan)")
     s.add_argument("--usb", action="store_true",

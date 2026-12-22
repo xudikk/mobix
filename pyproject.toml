@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mobix"
-version = "0.9.0"
+version = "0.10.0"
 description = "Build beautiful Android apps in Python, the Django way: themes, animations, ready components, routing, models, a live phone preview and a one-command APK, rendered by Flutter."
 readme = "README.md"
 license = "MIT"
@@ -26,7 +26,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The old renderer: `mobix runserver --web` and `mobix build apk --flet`.
+# The old renderer: `mobix build apk --flet` and `mobix runserver --web --phone`.
 flet = ["flet[all]==1.1.4"]
 test = ["pytest>=8", "trove-classifiers", "djangorestframework"]   # a real server for the sync tests
 

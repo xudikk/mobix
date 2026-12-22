@@ -3,7 +3,7 @@
 The finished code of the tutorial at https://xudikk.github.io/mobix/first-app/ .
 
 ```bash
-pip install mobix
+python -m pip install mobix
 cd examples/books
 python manage.py runserver
 ```

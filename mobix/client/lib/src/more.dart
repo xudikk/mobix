@@ -3,12 +3,15 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'browser.dart';
 import 'build.dart';
 import 'node.dart';
+import 'os.dart';
 import 'parse.dart';
 
 // ------------------------------------------------------------------ radio, badge, drawer
@@ -315,10 +318,11 @@ Future<bool> openUrl(String url) async {
   final uri = Uri.tryParse(url);
   if (uri == null || !_schemes.contains(uri.scheme.toLowerCase())) return false;
   try {
-    if (Platform.isAndroid) return await _native.invokeMethod<bool>('openUrl', uri.toString()) ?? false;
-    final cmd = Platform.isWindows
+    if (kIsWeb) return browserOpen(uri.toString());
+    if (isAndroid) return await _native.invokeMethod<bool>('openUrl', uri.toString()) ?? false;
+    final cmd = isWindows
         ? ['rundll32', 'url.dll,FileProtocolHandler', uri.toString()]
-        : [Platform.isMacOS ? 'open' : 'xdg-open', uri.toString()];
+        : [isMacOS ? 'open' : 'xdg-open', uri.toString()];
     await Process.start(cmd.first, cmd.sublist(1), mode: ProcessStartMode.detached);
     return true;
   } catch (_) {
@@ -335,7 +339,7 @@ Future<void> pageMethod(String name, Map<String, dynamic> args) async {
     case 'copy':
       await Clipboard.setData(ClipboardData(text: text));
     case 'share':
-      if (Platform.isAndroid) {
+      if (isAndroid) {
         await _native.invokeMethod('share', {'text': text, 'title': args['title']?.toString()});
       } else {
         await Clipboard.setData(ClipboardData(text: text));     // the preview window has no share sheet

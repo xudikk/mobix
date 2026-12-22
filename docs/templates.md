@@ -1,10 +1,10 @@
 # Templates
 
 ```bash
-mobix new myapp                       # blank: home, profile and settings with theme switches
-mobix new myshop --template shop      # a store that looks finished from the first minute
-mobix new money -t finance --theme soft --color teal   # any template in any look
-mobix templates                       # see them all
+python -m mobix new myapp             # blank: home, profile and settings with theme switches
+python -m mobix new myshop --template shop  # a store that looks finished from the first minute
+python -m mobix new money -t finance --theme soft --color teal  # any template in any look
+python -m mobix templates             # see them all
 ```
 
 | Template | What you get | Look |

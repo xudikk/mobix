@@ -39,6 +39,10 @@ class Reader {
     return m;
   }
 
+  /// In two halves: JavaScript has no 64-bit integers (a browser keeps 53 bits, enough for ids and dates).
+  int _int64(int at, {required bool signed}) =>
+      (signed ? data.getInt32(at) : data.getUint32(at)) * 0x100000000 + data.getUint32(at + 4);
+
   dynamic read() {
     final c = bytes[i++];
     if (c <= 0x7f) return c;
@@ -63,7 +67,7 @@ class Reader {
         return data.getUint32(i - 4);
       case 0xcf:
         i += 8;
-        return data.getUint64(i - 8);
+        return _int64(i - 8, signed: false);
       case 0xd0:
         i += 1;
         return data.getInt8(i - 1);
@@ -75,7 +79,7 @@ class Reader {
         return data.getInt32(i - 4);
       case 0xd3:
         i += 8;
-        return data.getInt64(i - 8);
+        return _int64(i - 8, signed: true);
       case 0xca:
         i += 4;
         return data.getFloat32(i - 4);
@@ -140,14 +144,15 @@ class _Writer {
       _u8(0xc0);
     } else if (v is bool) {
       _u8(v ? 0xc3 : 0xc2);
-    } else if (v is int) {
+    } else if (v is int && v.isFinite) {     // in a browser infinity counts as an int
       if (v >= 0 && v < 128) {
         _u8(v);
       } else if (v < 0 && v >= -32) {
         _u8(v & 0xff);
       } else {
         _u8(0xd3);
-        b.add(Uint8List(8)..buffer.asByteData().setInt64(0, v));
+        b.add(Uint8List(8)..buffer.asByteData().setInt32(0, (v - v % 0x100000000) ~/ 0x100000000)
+          ..buffer.asByteData().setUint32(4, v % 0x100000000));
       }
     } else if (v is Ref) {
       _u8(0xd6);

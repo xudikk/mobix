@@ -7,17 +7,17 @@ Developed by Xudoyberdi Egamberdiyev (also written Xudayberdi Egamberdiyev, user
 ## Install and create
 
 ```bash
-pip install mobix
-mobix new mysite --id com.example.mysite      # templates: --template blank|shop|chat|finance|news|notes|todo|crud; --theme clean|material|soft|glass; --color teal
+python -m pip install mobix
+python -m mobix new mysite --id com.example.mysite  # templates: --template blank|shop|chat|finance|news|notes|todo|crud; --theme clean|material|soft|glass; --color teal
 cd mysite
 python manage.py runserver          # phone preview window + admin at http://127.0.0.1:8000/admin/; reloads on save
 python manage.py runserver --phone  # also on a real phone over Wi-Fi (scan the QR code; --usb for the cable)
 python manage.py startapp blog      # new app; added to INSTALLED_APPS and mysite/urls.py
 python manage.py createsuperuser    # admin account (weak password: warning, [y/N] to keep it)
 python manage.py test               # each app's tests.py
-mobix build apk                     # APKs to install, in dist/
-mobix build aab                     # bundle for Google Play
-mobix sign                          # once: create the release upload key (user types the password)
+python -m mobix build apk           # APKs to install, in dist/
+python -m mobix build aab           # bundle for Google Play
+python -m mobix sign                # once: create the release upload key (user types the password)
 ```
 `mobix <cmd>` = `python manage.py <cmd>`.
 
@@ -183,21 +183,21 @@ Example: examples/livechat. Server side: Django Channels or FastAPI (docs/guide/
 
 ## Commands
 
-- `mobix new <name> [dir] [--id com.x.app] [--template blank|shop|chat|finance|news|notes|todo|crud] [--theme clean|material|soft|glass] [--color indigo|violet|blue|sky|teal|emerald|amber|orange|rose|pink|slate|#hex]`
-- `mobix templates`
-- `mobix startapp <name>`  (Django-style app: admin.py apps.py models.py tests.py urls.py views.py; added to INSTALLED_APPS and to the project urls as path("<name>/", include("<name>.urls")); tables named <name>_<model>)
-- `mobix test [app ...]`  (unittest; `from mobix.test import TestCase`; `self.open("blog:index").texts`, `.tap("text")`, `.error`; fresh in-memory DB per test)
-- `mobix shell`
-- `mobix runserver [--phone | --usb [--no-window]] [--new-code] [--device pixel7|iphone15|small|fold] [--no-frame] [--no-top] [--web] [--port N] [--no-admin] [--admin-port N]`  (first run downloads the preview window once, ~30 MB; --phone: install mobix-preview.apk from the GitHub release on the phone, then scan the QR code or type the printed address IP:PORT/CODE (the pairing code is new every run); --web needs mobix[flet])
-- `mobix admin [--port N]`  (only the admin website)
-- `mobix makemigrations [--rename a.M.old=new] [--remove a.M.f] [--keep a.M.f] [--empty app] [--name n]`, `mobix showmigrations`, `mobix migrate`
-- `mobix build apk [--install] [--universal] [--debug-sign] [--arch arm64-v8a x86_64] [--clean] [--flet]`  (APK with Mobix's client and python.org's Android Python, ~38 MB; default arm64-v8a, add x86_64 for emulators; --install: build for the phone on the USB cable, install and open; no 32-bit ARM; the first build on a computer downloads Flutter 3.47.9 (git clone), Android SDK + NDK and JDK 17 once, later builds reuse them; a build where only Python changed swaps app.zip in the last APK and re-signs it (seconds), --clean or MOBIX_FULL_BUILD=1 for a full build; --flet = old Flet build, needs mobix[flet])
-- `mobix build aab [--arch ...] [-v]`  (Google Play bundle; sign first with `mobix sign`)
-- `mobix sign [--force]`  (key in ~/.mobix/keys/<APP_ID>.jks; CI: MOBIX_KEYSTORE, MOBIX_KEYSTORE_PASSWORD)
-- `mobix createsuperuser [--username] [--email]`  (staff account for the admin; password shown as *; weak password = warning + "Bypass password validation? [y/N]")
-- `mobix check`  (security and release checklist)
-- `mobix doctor`
-- `mobix realtime [--port 8765] [--no-echo]`  (WebSocket relay for development)
+- `python -m mobix new <name> [dir] [--id com.x.app] [--template blank|shop|chat|finance|news|notes|todo|crud] [--theme clean|material|soft|glass] [--color indigo|violet|blue|sky|teal|emerald|amber|orange|rose|pink|slate|#hex]`
+- `python -m mobix templates`
+- `python -m mobix startapp <name>`  (Django-style app: admin.py apps.py models.py tests.py urls.py views.py; added to INSTALLED_APPS and to the project urls as path("<name>/", include("<name>.urls")); tables named <name>_<model>)
+- `python -m mobix test [app ...]`  (unittest; `from mobix.test import TestCase`; `self.open("blog:index").texts`, `.tap("text")`, `.error`; fresh in-memory DB per test)
+- `python -m mobix shell`
+- `python -m mobix runserver [--phone | --usb [--no-window]] [--new-code] [--device pixel7|iphone15|small|fold] [--no-frame] [--no-top] [--web] [--port N] [--no-admin] [--admin-port N]`  (first run downloads the preview window once, ~30 MB; --phone: install mobix-preview.apk from the GitHub release on the phone, then scan the QR code or type the printed address IP:PORT/CODE (the pairing code is new every run); --web: in an Edge or Chrome app window with Mobix's own client; Mobix opens that window by itself when its own one is blocked, for example by Windows' Smart App Control, or missing. Prefer `python -m mobix ...`, `python manage.py ...` and `python -m pip ...` over mobix.exe and pip.exe: Windows can block unsigned .exe files)
+- `python -m mobix admin [--port N]`  (only the admin website)
+- `python -m mobix makemigrations [--rename a.M.old=new] [--remove a.M.f] [--keep a.M.f] [--empty app] [--name n]`, `mobix showmigrations`, `mobix migrate`
+- `python -m mobix build apk [--install] [--universal] [--debug-sign] [--arch arm64-v8a x86_64] [--clean] [--flet]`  (APK with Mobix's client and python.org's Android Python, ~38 MB; default arm64-v8a, add x86_64 for emulators; --install: build for the phone on the USB cable, install and open; no 32-bit ARM; the first build on a computer downloads Flutter 3.47.9 (git clone), Android SDK + NDK and JDK 17 once, later builds reuse them; a build where only Python changed swaps app.zip in the last APK and re-signs it (seconds), --clean or MOBIX_FULL_BUILD=1 for a full build; --flet = old Flet build, needs mobix[flet])
+- `python -m mobix build aab [--arch ...] [-v]`  (Google Play bundle; sign first with `mobix sign`)
+- `python -m mobix sign [--force]`  (key in ~/.mobix/keys/<APP_ID>.jks; CI: MOBIX_KEYSTORE, MOBIX_KEYSTORE_PASSWORD)
+- `python -m mobix createsuperuser [--username] [--email]`  (staff account for the admin; password shown as *; weak password = warning + "Bypass password validation? [y/N]")
+- `python -m mobix check`  (security and release checklist)
+- `python -m mobix doctor`
+- `python -m mobix realtime [--port 8765] [--no-echo]`  (WebSocket relay for development)
 
 ## Design (mobix.theme, themed components, motion)
 

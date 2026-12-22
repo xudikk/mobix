@@ -1,0 +1,26 @@
+name: Rerun macOS
+
+# GitHub cancels a macOS job that found no computer for 15 minutes, so 0.7.3 and 0.9.0 were released
+# without the preview window for macOS. This starts such a job again. A job that ran and failed stays failed.
+on:
+  workflow_run:
+    workflows: ["Client", "macOS"]
+    types: [completed]
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 10
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+        run: |
+          jobs=$(gh api "$RUN/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "cancelled" and (.labels | any(startswith("macos"))) and (.runner_name // "") == "") | .id')
+          for id in $jobs; do
+            echo "No computer for job $id: again"
+            gh api -X POST "repos/${{ github.repository }}/actions/jobs/$id/rerun"
+            break      # a run takes one rerun at a time; the next cancelled job gets its turn after it
+          done

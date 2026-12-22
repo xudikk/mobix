@@ -6,18 +6,18 @@ Developed by **Xudoyberdi Egamberdiyev** (also written Xudayberdi Egamberdiyev, 
 Routing, models, ready-made themes, animations and components, a live phone preview and a one-command APK, out of the box. Flutter draws every pixel.
 
 ```bash
-pip install mobix
-mobix new mysite                     # like django-admin startproject (or: --template shop|chat|finance|news)
+python -m pip install mobix
+python -m mobix new mysite           # like django-admin startproject (or: --template shop|chat|finance|news)
 cd mysite
 python manage.py runserver           # phone preview window + admin at http://127.0.0.1:8000/admin/
 python manage.py createsuperuser     # an account for the admin
 python manage.py startapp blog       # like Django: admin.py, apps.py, models.py, tests.py, urls.py, views.py
 python manage.py runserver --phone   # also on your real phone over Wi-Fi (scan the QR code); --usb for the cable
-mobix build apk                      # APKs to install: dist/mysite-0.1.0-arm64-v8a.apk …
-mobix build aab                      # Google Play bundle: dist/mysite-0.1.0.aab
+python -m mobix build apk            # APKs to install: dist/mysite-0.1.0-arm64-v8a.apk …
+python -m mobix build aab            # Google Play bundle: dist/mysite-0.1.0.aab
 ```
 
-`mobix <command>` and `python manage.py <command>` are the same thing.
+`python -m mobix <command>`, `python manage.py <command>` (inside a project) and the short `mobix <command>` are the same thing. The first two also work where Windows blocks `.exe` files: [see below](#when-windows-blocks-exe-files).
 
 **Documentation: [xudikk.github.io/mobix](https://xudikk.github.io/mobix/)**: [First app in 15 minutes](https://xudikk.github.io/mobix/first-app/) · [Themes](https://xudikk.github.io/mobix/design/themes/) · [Components](https://xudikk.github.io/mobix/design/components/) · [Motion](https://xudikk.github.io/mobix/design/motion/) · [Templates](https://xudikk.github.io/mobix/templates/) · [Guide](https://xudikk.github.io/mobix/guide/project/). Runnable examples: [`examples/books`](https://github.com/xudikk/mobix/tree/main/examples/books) (the tutorial) and [`examples/gallery`](https://github.com/xudikk/mobix/tree/main/examples/gallery) (every component), [`examples/places`](https://github.com/xudikk/mobix/tree/main/examples/places) (camera, location, notifications, map page and video).
 
@@ -30,7 +30,7 @@ mobix build aab                      # Google Play bundle: dist/mysite-0.1.0.aab
 
 *Real screenshots of `mobix runserver`: the shop (clean theme), finance (glass, dark), chat (soft) and news (clean, dark) templates, exactly as `mobix new` makes them. The preview is a phone, not a box: rounded body, status bar with the clock, camera cut-out and gesture bar, at the device's real size. Save a file and the screen updates in place, no rebuild, no restart.*
 
-> **Status: alpha (0.9).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
+> **Status: alpha (0.10).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
 
 ---
 
@@ -185,35 +185,35 @@ class NoteTests(TestCase):
 
 ## Commands
 
-Every command also runs as `python manage.py <command>` inside a project.
+Every command also runs as `python manage.py <command>` inside a project, and as the short `mobix <command>`.
 
 | Command                    | What it does                                                                      |
 |----------------------------|-----------------------------------------------------------------------------------|
-| `mobix new <name> [--template t] [--id com.x.app]` | Create a working project from a template (`blank` by default) |
-| `mobix templates`          | List templates: blank, notes, todo, crud, shop, chat                             |
-| `mobix startapp <name>`    | Add an app like Django's (admin.py, apps.py, models.py, tests.py, urls.py, views.py), added to INSTALLED_APPS and the project's urls.py |
-| `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--usb` (cable), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web` (needs `mobix[flet]`), `--no-admin` |
-| `mobix admin`              | Only the admin website: http://127.0.0.1:8000/admin/ (`--port`)                  |
-| `mobix makemigrations`     | Write a migration for fields you renamed, removed or changed; `mobix showmigrations` lists them |
-| `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
-| `mobix build apk`          | APKs to install on phones, one small file per CPU type. After a Python-only change it rebuilds in seconds. `--install` puts it on the phone on the USB cable and opens it. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |
-| `mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
-| `mobix sign`               | Create your upload key once (you type the password); builds are signed from then on |
-| `mobix realtime`           | A WebSocket relay to try live messages with (development only, `--port`)        |
-| `mobix createsuperuser`    | Create a staff account for the admin, like Django: the password shows as `*`, a weak one gets a warning you can skip |
-| `mobix test [app]`         | Run the apps' `tests.py` (unittest), each test with a fresh in-memory database    |
-| `mobix shell`              | A Python shell with your models loaded                                            |
-| `mobix check`              | Security and release checklist (app id, signing key, secrets in code, risky permissions) |
-| `mobix doctor`             | Check what building needs                                                         |
+| `python -m mobix new <name> [--template t] [--id com.x.app]` | Create a working project from a template (`blank` by default) |
+| `python -m mobix templates`          | List templates: blank, notes, todo, crud, shop, chat                             |
+| `python -m mobix startapp <name>`    | Add an app like Django's (admin.py, apps.py, models.py, tests.py, urls.py, views.py), added to INSTALLED_APPS and the project's urls.py |
+| `python -m mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--usb` (cable), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web` (in a browser window), `--no-admin` |
+| `python -m mobix admin`              | Only the admin website: http://127.0.0.1:8000/admin/ (`--port`)                  |
+| `python -m mobix makemigrations`     | Write a migration for fields you renamed, removed or changed; `mobix showmigrations` lists them |
+| `python -m mobix migrate`            | Create or update database tables (also happens automatically on start)           |
+| `python -m mobix build apk`          | APKs to install on phones, one small file per CPU type. After a Python-only change it rebuilds in seconds. `--install` puts it on the phone on the USB cable and opens it. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |
+| `python -m mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
+| `python -m mobix sign`               | Create your upload key once (you type the password); builds are signed from then on |
+| `python -m mobix realtime`           | A WebSocket relay to try live messages with (development only, `--port`)        |
+| `python -m mobix createsuperuser`    | Create a staff account for the admin, like Django: the password shows as `*`, a weak one gets a warning you can skip |
+| `python -m mobix test [app]`         | Run the apps' `tests.py` (unittest), each test with a fresh in-memory database    |
+| `python -m mobix shell`              | A Python shell with your models loaded                                            |
+| `python -m mobix check`              | Security and release checklist (app id, signing key, secrets in code, risky permissions) |
+| `python -m mobix doctor`             | Check what building needs                                                         |
 
 
 ## Templates
 
 ```bash
-mobix new myapp                       # blank: home, profile and settings with theme switches
-mobix new myshop --template shop      # a store that looks finished from the first minute
-mobix new money -t finance --theme soft --color teal   # any template in any look
-mobix templates                       # see them all
+python -m mobix new myapp             # blank: home, profile and settings with theme switches
+python -m mobix new myshop --template shop  # a store that looks finished from the first minute
+python -m mobix new money -t finance --theme soft --color teal  # any template in any look
+python -m mobix templates             # see them all
 ```
 
 | Template | What you get | Look |
@@ -244,8 +244,8 @@ This creates `products/` with `admin.py`, `apps.py`, `models.py`, `tests.py`, `u
 `mobix runserver` opens a frameless, transparent window shaped like a phone: rounded body, status bar with a live clock, signal, Wi-Fi and battery, a punch-hole camera or Dynamic Island, and the gesture bar. The screen has the device's real size in logical pixels (Pixel 7: 412×915, iPhone 15: 393×852). Esc works as Android Back, the status bar drags the window, and the small × on the frame closes it.
 
 ```bash
-mobix runserver --device iphone15    # pixel7 (default), iphone15, small, fold
-mobix runserver --no-frame           # a plain window
+python -m mobix runserver --device iphone15  # pixel7 (default), iphone15, small, fold
+python -m mobix runserver --no-frame  # a plain window
 ```
 
 Set `PREVIEW_DEVICE` in `settings.py` to make a device your default. On a small screen the preview window scales the phone down to fit the screen's height; **Ctrl +**, **Ctrl −** and **Ctrl 0** zoom it, and Mobix remembers the size (`MOBIX_PREVIEW_ZOOM=0.8` sets it by hand).
@@ -255,8 +255,8 @@ Set `PREVIEW_DEVICE` in `settings.py` to make a device your default. On a small 
 ## On your real phone, over Wi-Fi
 
 ```bash
-mobix runserver --phone      # over Wi-Fi: scan the QR code
-mobix runserver --usb        # over the USB cable: no Wi-Fi, no firewall, opens by itself
+python -m mobix runserver --phone  # over Wi-Fi: scan the QR code
+python -m mobix runserver --usb  # over the USB cable: no Wi-Fi, no firewall, opens by itself
 ```
 
 **`--phone`** prints a QR code and an address like `http://192.168.1.20:8550/k3m9qxa2fd`. Scan it with the phone's camera (phone and computer on the same Wi-Fi): a page opens with **Open the app** and, for the first time, **Install Mobix Preview**. The app runs on the phone at its real size, with real touch and the real keyboard, drawn by the same client as your APK. The phone-shaped window opens on the computer as well, every save reloads both, and no APK of your app is built. When you stop `runserver` the phone waits, and it opens the app again by itself when the server is back. The code after the `/` belongs to the project and stays the same (`--new-code` makes a new one); without it nobody else on the Wi-Fi gets in. Pictures from `assets/` are sent to the phone when it asks for them. `--no-window` serves phones only.
@@ -271,6 +271,24 @@ mobix runserver --usb        # over the USB cable: no Wi-Fi, no firewall, opens 
 - *"App not installed"* when updating Mobix Preview from 0.7.3 or older: remove the old one from the phone once. From 0.8.0 on, updates install over it.
 
 The browser version of the old renderer is still there for a phone without Mobix Preview: `pip install "mobix[flet]"` and `mobix runserver --web --phone`.
+
+## When Windows blocks .exe files
+
+Smart App Control in Windows 11, and the app rules of some companies and schools, stop programs without a signature. The small `.exe` files that `pip` makes have none (`mobix.exe`, and `django-admin.exe` or `pip.exe` just the same), and neither has Mobix's own preview window. You don't need to turn the protection off:
+
+- **Start everything through Python**, which is signed:
+
+  ```bash
+  python -m pip install mobix
+  python -m mobix new mysite
+  cd mysite
+  python manage.py runserver
+  ```
+
+  Django has the same way around `django-admin.exe`: `python -m django startproject mysite`.
+- **The preview opens by itself in an app window of Microsoft Edge** (or Chrome) when Windows blocks Mobix's own window. `runserver` says so in one line. It is the same Flutter client with the same live reload, taps and keyboard; it can't stay on top of other windows. The page is served only to this computer, with a key that works once.
+
+The browser window also opens on a Mac or Linux computer when Mobix's own window is missing or doesn't start, and `python manage.py runserver --web` asks for it. The first time, Mobix downloads that preview (7 MB) from its GitHub release.
 
 ## Design: themes, motion and components
 
@@ -463,7 +481,7 @@ def feedback(request):
 
 * **Rendering: Mobix's own Flutter client.** Screens are Python objects with Flet's familiar API (`ui.Column`, `ui.Text`, …). Mobix keeps track of what you change and sends only that to its client over a small binary protocol; the client rebuilds only those widgets. Scrolling and animations run entirely in Flutter. The same client draws the desktop preview, Mobix Preview and the APK, so what you see while coding is what ships.
 * **On the phone, Python runs inside the APK**: the official CPython Android build from python.org (PEP 738), started by a tiny C bridge. `mobix build apk` copies the client, Python, your project and the Mobix runtime into `build/mobix-native`, and runs the Flutter Android build. There is no Flet and no third-party packager in the way.
-* **Three dependencies**: `watchdog` (live reload), `certifi` (HTTPS certificates) and `segno` (the QR code). Flet is an optional extra for the old renderer: `pip install "mobix[flet]"`, then `mobix build apk --flet` or `runserver --web`.
+* **Three dependencies**: `watchdog` (live reload), `certifi` (HTTPS certificates) and `segno` (the QR code). Flet is an optional extra for the old renderer: `pip install "mobix[flet]"`, then `mobix build apk --flet`.
 * **Live reload is in-process.** A file watcher re-imports your project's modules and redraws the screens that are open in place, keeping the back stack, in tens of milliseconds. An error shows as a red screen with the traceback; fix and save, and it comes back.
 * **Why Flutter and not a Rust renderer?** Flutter's engine already draws at native speed and is what makes the apps look good; what was slow was the layer between Python and Flutter, and that is now Mobix's own. Rust is planned only for hot paths where it measurably helps (it also has to be cross-compiled for Android, so it has to earn its place).
 
@@ -511,8 +529,8 @@ Each project also keeps its last build in `build/mobix-native`, so the next `mob
 ## Signing
 
 ```bash
-mobix sign          # once per app: asks for a password, makes ~/.mobix/keys/<APP_ID>.jks
-mobix build apk     # asks for the password, signs the release APK
+python -m mobix sign  # once per app: asks for a password, makes ~/.mobix/keys/<APP_ID>.jks
+python -m mobix build apk  # asks for the password, signs the release APK
 ```
 
 The key lives in your home folder, not in the project, so it never ends up in git. The password is passed to the build tools only through their environment and is never written or printed. **Back up the `.jks` file**: Google Play accepts updates only with the same key. Without a key, `mobix build apk` uses a debug signature, which is fine for installing on your own phone. In CI, set `MOBIX_KEYSTORE` and `MOBIX_KEYSTORE_PASSWORD` from your secrets.
@@ -563,7 +581,7 @@ Not yet: iOS, push notifications from a server, syncing while the app is closed.
 
 ```bash
 git clone https://github.com/xudikk/mobix && cd mobix
-pip install -e ".[test]"
+python -m pip install -e ".[test]"
 pytest
 ```
 

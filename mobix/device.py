@@ -82,7 +82,10 @@ def fit_zoom(device: "Device", available: int | None) -> float:
 
 
 class Frame:
-    def __init__(self, page: ft.Page, device: Device, on_back: Callable[[], None]) -> None:
+    TITLE_BAR = 40       # what a browser window adds above the phone
+
+    def __init__(self, page: ft.Page, device: Device, on_back: Callable[[], None], browser: bool = False) -> None:
+        self.browser = browser or getattr(page, "web", False) is True
         self.page = page
         self.device = device
         self.on_back = on_back
@@ -112,9 +115,13 @@ class Frame:
         saved = _load_zooms().get(self.device.name)
         if isinstance(saved, (int, float)):
             return max(MIN_ZOOM, min(MAX_ZOOM, float(saved)))
+        return self._fitting()
+
+    def _fitting(self) -> float:
         from .screen import available_height
 
-        return fit_zoom(self.device, available_height())
+        room = available_height()
+        return fit_zoom(self.device, room - self.TITLE_BAR if room and self.browser else room)
 
     @property
     def size(self) -> tuple[int, int]:
@@ -172,8 +179,6 @@ class Frame:
             elif key in ("-", "Numpad Subtract"):
                 self.set_zoom(self.zoom - 0.1)
             elif key in ("0", "Numpad 0"):
-                from .screen import available_height
-
                 zooms = _load_zooms()
                 zooms.pop(self.device.name, None)
                 try:
@@ -181,7 +186,7 @@ class Frame:
                         json.dump(zooms, fh)
                 except OSError:
                     pass
-                self.set_zoom(fit_zoom(self.device, available_height()), remember=False)
+                self.set_zoom(self._fitting(), remember=False)
 
     def start_clock(self) -> None:
         if self._ticker_started or not hasattr(self.page, "run_task"):

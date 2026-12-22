@@ -6,8 +6,8 @@
 `mobix runserver` opens a frameless, transparent window shaped like a phone: rounded body, status bar with a live clock, signal, Wi-Fi and battery, a punch-hole camera or Dynamic Island, and the gesture bar. The screen has the device's real size in logical pixels (Pixel 7: 412×915, iPhone 15: 393×852). Esc works as Android Back, the status bar drags the window, and the small × on the frame closes it.
 
 ```bash
-mobix runserver --device iphone15    # pixel7 (default), iphone15, small, fold
-mobix runserver --no-frame           # a plain window
+python -m mobix runserver --device iphone15  # pixel7 (default), iphone15, small, fold
+python -m mobix runserver --no-frame  # a plain window
 ```
 
 Set `PREVIEW_DEVICE` in `settings.py` to make a device your default. On a small screen the preview window scales the phone down to fit the screen's height; **Ctrl +**, **Ctrl −** and **Ctrl 0** zoom it, and Mobix remembers the size (`MOBIX_PREVIEW_ZOOM=0.8` sets it by hand).
@@ -17,8 +17,8 @@ Set `PREVIEW_DEVICE` in `settings.py` to make a device your default. On a small 
 ## On your real phone, over Wi-Fi
 
 ```bash
-mobix runserver --phone      # over Wi-Fi: scan the QR code
-mobix runserver --usb        # over the USB cable: no Wi-Fi, no firewall, opens by itself
+python -m mobix runserver --phone  # over Wi-Fi: scan the QR code
+python -m mobix runserver --usb  # over the USB cable: no Wi-Fi, no firewall, opens by itself
 ```
 
 **`--phone`** prints a QR code and an address like `http://192.168.1.20:8550/k3m9qxa2fd`. Scan it with the phone's camera (phone and computer on the same Wi-Fi): a page opens with **Open the app** and, for the first time, **Install Mobix Preview**. The app runs on the phone at its real size, with real touch and the real keyboard, drawn by the same client as your APK. The phone-shaped window opens on the computer as well, every save reloads both, and no APK of your app is built. When you stop `runserver` the phone waits, and it opens the app again by itself when the server is back. The code after the `/` belongs to the project and stays the same (`--new-code` makes a new one); without it nobody else on the Wi-Fi gets in. Pictures from `assets/` are sent to the phone when it asks for them. `--no-window` serves phones only.
@@ -32,4 +32,22 @@ mobix runserver --usb        # over the USB cable: no Wi-Fi, no firewall, opens 
 - *A router that keeps devices apart* (offices, cafés, hotels): use `--usb`.
 - *"App not installed"* when updating Mobix Preview from 0.7.3 or older: remove the old one from the phone once. From 0.8.0 on, updates install over it.
 
-(The browser version of the old renderer is still there: `pip install "mobix[flet]"` and `mobix runserver --web --phone`.)
+## When Windows blocks .exe files
+
+Smart App Control in Windows 11, and the app rules of some companies and schools, stop programs without a signature. The small `.exe` files that `pip` makes have none (`mobix.exe`, and `django-admin.exe` or `pip.exe` just the same), and neither has Mobix's own preview window. You don't need to turn the protection off:
+
+- **Start everything through Python**, which is signed:
+
+  ```bash
+  python -m pip install mobix
+  python -m mobix new mysite
+  cd mysite
+  python manage.py runserver
+  ```
+
+  Django has the same way around `django-admin.exe`: `python -m django startproject mysite`.
+- **The preview opens by itself in an app window of Microsoft Edge** (or Chrome) when Windows blocks Mobix's own window. `runserver` says so in one line. It is the same Flutter client with the same live reload, taps and keyboard; it can't stay on top of other windows. The page is served only to this computer, with a key that works once.
+
+The browser window also opens on a Mac or Linux computer when Mobix's own window is missing or doesn't start, and `python manage.py runserver --web` asks for it. The first time, Mobix downloads that preview (7 MB) from its GitHub release.
+
+A phone's browser, without Mobix Preview, still needs the old renderer: `pip install "mobix[flet]"` and `mobix runserver --web --phone`.

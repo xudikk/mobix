@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'more.dart';
 import 'node.dart';
+import 'os.dart';
 import 'parse.dart';
 import 'remote_assets.dart';
 
@@ -103,7 +104,7 @@ class _WebViewNodeState extends State<WebViewNode> {
     _url = n['url'];
     _html = n['html'];
     _channel?.invokeMethod('load', {'url': _url, 'html': _html});
-    if (!Platform.isAndroid && mounted) setState(() {});
+    if (!isAndroid && mounted) setState(() {});
   }
 
   Future<dynamic> _method(String name, Map<String, dynamic> args) async => _channel?.invokeMethod(name, args);
@@ -115,7 +116,7 @@ class _WebViewNodeState extends State<WebViewNode> {
   @override
   Widget build(BuildContext context) {
     final Widget page;
-    if (Platform.isAndroid) {
+    if (isAndroid) {
       page = AndroidView(
         viewType: 'mobix/webview',
         creationParams: {
@@ -242,7 +243,7 @@ class _VideoNodeState extends State<VideoNode> {
     _error = null;
     _ready = _playing = _ended = false;
     _position.value = 0;
-    if (!Platform.isAndroid || _src == null) {
+    if (!isAndroid || _src == null) {
       if (mounted) setState(() {});
       return;
     }
@@ -446,7 +447,7 @@ class _VideoNodeState extends State<VideoNode> {
   Widget build(BuildContext context) {
     final aspect = n.d('aspect_ratio') ?? (_aspect > 0 ? _aspect : 16 / 9);
     final Widget child;
-    if (Platform.isAndroid) {
+    if (isAndroid) {
       child = _picture(context);
     } else {
       final poster = imageProvider(n.s('poster'));

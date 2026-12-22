@@ -168,4 +168,4 @@ def test_check_command(project, capsys):
 
     assert main(["check"]) == 1
     out = capsys.readouterr().out
-    assert "com.example" in out and "mobix sign" in out
+    assert "com.example" in out and "manage.py sign" in out

@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
+from .browser import BASE, BrowserPage, open_window, why
 from .page import Page, Session
 from .wire import decode, frame
 
@@ -30,6 +31,8 @@ PROTOCOL = 1
 # so a stranger on the Wi-Fi can't make Python allocate gigabytes with one 4-byte header.
 MAX_MESSAGE = 8 * 1024 * 1024
 HELLO_TIMEOUT = 10.0
+WINDOW_TIMEOUT = 25.0         # Mobix's own window says hello within a second or two; an antivirus can look at it first
+BROWSER_TIMEOUT = 40.0
 
 
 _CODE = "abcdefghjkmnpqrstuvwxyz23456789"   # no 0/o, 1/l/i: easy to type from the screen
@@ -120,28 +123,21 @@ def _asset() -> str | None:
     return None
 
 
-def ensure_client(quiet: bool = False) -> Path | None:
-    """The desktop client, downloaded once from the GitHub Release of this Mobix version if needed."""
-    found = client_path()
-    if found is not None:
-        return found
-    asset = _asset()
-    if asset is None or os.environ.get("MOBIX_NO_DOWNLOAD") == "1":
-        return None
+def _download(asset: str, dest: Path, what: str, quiet: bool) -> str | None:
+    """Unpack a file of this version's GitHub Release into ``dest``. Returns why it did not work, or None."""
     import tarfile
     import zipfile
 
     from .. import __version__
     from .._download import fetch_archive, replace, rmtree
 
-    dest = Path.home() / ".mobix" / "client" / __version__
-    tmp = dest.with_name(f".{__version__}-download")
+    tmp = dest.with_name(f".{dest.name}-download")
     url = f"{RELEASES}/v{__version__}/{asset}"
     if not quiet:
-        print(f"  Downloading the Mobix preview window ({asset}), once...", flush=True)
+        print(f"  Downloading {what} ({asset}), once...", flush=True)
     try:
         rmtree(tmp)
-        archive = fetch_archive(url, tmp / asset, "The preview window", quiet=quiet)
+        archive = fetch_archive(url, tmp / asset, what[0].upper() + what[1:], quiet=quiet)
         out = tmp / "client"         # moved into place when complete: never half a client
         if asset.endswith(".tar.gz"):
             with tarfile.open(archive, mode="r:gz") as tar:
@@ -154,11 +150,63 @@ def ensure_client(quiet: bool = False) -> Path | None:
                 exe.chmod(0o755)
         replace(out, dest)
         rmtree(tmp)
-    except Exception as exc:  # offline, or this version has no client yet
-        if not quiet:
-            print(f"  (download failed: {exc})", flush=True)
-        return None
-    return client_path()
+    except Exception as exc:
+        if getattr(exc, "code", None) == 404 or "404" in str(exc):
+            return f"Mobix {__version__} was released without {asset}"
+        return f"{asset} could not be downloaded: {exc}"
+    return None
+
+
+def get_client(quiet: bool = False) -> tuple[Path | None, str]:
+    """The desktop client, downloaded once from the GitHub Release of this Mobix version if needed.
+
+    Without one, the second value says why: the caller goes on with the browser window."""
+    from .. import __version__
+
+    found = client_path()
+    if found is not None:
+        return found, ""
+    asset = _asset()
+    if asset is None:
+        return None, f"Mobix has no window of its own for {platform.system()} on {platform.machine()}"
+    if os.environ.get("MOBIX_NO_DOWNLOAD") == "1":
+        return None, "Mobix's own window is not downloaded (MOBIX_NO_DOWNLOAD=1)"
+    problem = _download(asset, Path.home() / ".mobix" / "client" / __version__, "the Mobix preview window", quiet)
+    found = client_path()
+    if found is None and not problem:        # an antivirus can take the program out of the folder
+        problem = f"Mobix's own window disappeared after it was unpacked from {asset} (an antivirus?)"
+    return found, problem or ""
+
+
+def ensure_client(quiet: bool = False) -> Path | None:
+    found, problem = get_client(quiet)
+    if problem and not quiet:
+        print(f"  ({problem})", flush=True)
+    return found
+
+
+def web_client_path() -> Path | None:
+    """The folder of the client built for browsers: MOBIX_WEB_CLIENT, a downloaded one, or a local build."""
+    from .. import __version__
+
+    env = os.environ.get("MOBIX_WEB_CLIENT")
+    places = [Path(env)] if env else [Path.home() / ".mobix" / "client" / f"{__version__}-web",
+                                      Path(__file__).resolve().parents[1] / "client" / "build" / "web"]
+    return next((p for p in places if (p / "main.dart.js").is_file()), None)
+
+
+def get_web_client(quiet: bool = False) -> tuple[Path | None, str]:
+    """The browser client, downloaded once when it is needed for the first time, or why there is none."""
+    from .. import __version__
+
+    found = web_client_path()
+    if found is not None:
+        return found, ""
+    if os.environ.get("MOBIX_NO_DOWNLOAD") == "1":
+        return None, "the browser preview is not downloaded (MOBIX_NO_DOWNLOAD=1)"
+    problem = _download("mobix-client-web.zip", Path.home() / ".mobix" / "client" / f"{__version__}-web",
+                        "the Mobix preview for the browser", quiet)
+    return web_client_path(), problem or ""
 
 
 def _mark(what: str) -> None:
@@ -200,17 +248,20 @@ def phone_page(path: str, host: str, token: str | None, version: str) -> tuple[i
         f"<p><small>Or type this address in Mobix Preview:<br><b>{target}</b></small></p>"))
 
 
-async def _answer_http(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, first: bytes,
-                       token: str | None) -> None:
-    from .. import __version__
-
+async def _read_head(reader: asyncio.StreamReader, first: bytes) -> tuple[str, str, dict[str, str]] | None:
+    """Method, path and headers of an HTTP request whose first bytes are already read."""
     try:
         head = first + await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), HELLO_TIMEOUT)
     except (asyncio.TimeoutError, asyncio.LimitOverrunError):
-        return
+        return None
     lines = head.decode("latin-1").split("\r\n")
-    path = (lines[0].split(" ") + ["/", ""])[1]
-    host = next((line.split(":", 1)[1].strip() for line in lines[1:] if line.lower().startswith("host:")), "")
+    method, path = (lines[0].split(" ") + ["/", ""])[:2]
+    return method, path, {k.strip().lower(): v.strip() for k, _, v in (line.partition(":") for line in lines[1:]) if k}
+
+
+async def _answer_http(writer: asyncio.StreamWriter, method: str, path: str, host: str, token: str | None) -> None:
+    from .. import __version__
+
     if path.startswith("/favicon"):
         status, page = 404, ""
     else:
@@ -218,17 +269,21 @@ async def _answer_http(reader: asyncio.StreamReader, writer: asyncio.StreamWrite
     body = page.encode()
     writer.write(f"HTTP/1.1 {status} {'OK' if status == 200 else 'No'}\r\nContent-Type: text/html; charset=utf-8\r\n"
                  f"Content-Length: {len(body)}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"
-                 "Connection: close\r\n\r\n".encode() + (b"" if first.startswith(b"HEAD") else body))
+                 "Connection: close\r\n\r\n".encode() + (b"" if method == "HEAD" else body))
     await writer.drain()
 
 
 async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: str,
                  launch: bool, ready: Callable[[int], None] | None, stay: bool = False,
                  token: str | None = None, prepare: Callable[[], Any] | None = None,
-                 watch_phones: Callable[[str, str, str], None] | None = None) -> None:
+                 watch_phones: Callable[[str, str, str], None] | None = None, browser: str | None = None,
+                 size: tuple[int, int] = (460, 960)) -> None:
     loop = asyncio.get_running_loop()
     done = loop.create_future()
-    clients: list[asyncio.Task] = []
+    tasks: list[asyncio.Task] = []
+    writers: list[Any] = []
+    page: BrowserPage | None = None      # the client in a browser window, once it is needed
+    window_opened = asyncio.Event()      # some window of this computer said hello
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         def send(data: bytes) -> None:
@@ -253,22 +308,35 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
         session: Session | None = None
         peer = writer.get_extra_info("peername")
         address = peer[0] if peer else "?"
-        phone = False
+        phone = in_browser = False
         try:
             try:
                 first = await asyncio.wait_for(reader.readexactly(4), HELLO_TIMEOUT)
-                if stay and first in (b"GET ", b"HEAD"):       # a browser: the address from the QR code
-                    if watch_phones:
-                        watch_phones("browser", address, "")
-                    await _answer_http(reader, writer, first, token)
-                    return
+                if (stay or page is not None) and first in (b"GET ", b"HEAD"):
+                    head = await _read_head(reader, first)
+                    if head is None:
+                        return
+                    method, path, headers = head
+                    if page is not None and path.startswith(BASE):       # the preview window in a browser
+                        ends = await page.answer(reader, writer, method, path, headers, address)
+                        if ends is None:
+                            return
+                        reader, writer = ends        # type: ignore[assignment]
+                        in_browser, first = True, None
+                    elif stay:                       # a phone's browser: the address from the QR code
+                        if watch_phones:
+                            watch_phones("browser", address, "")
+                        await _answer_http(writer, method, path, headers.get("host", ""), token)
+                        return
+                    else:
+                        return
                 hello = await asyncio.wait_for(read_msg(first), HELLO_TIMEOUT)
             except (asyncio.TimeoutError, ValueError, IndexError, UnicodeDecodeError, struct.error):
                 return
             if not (isinstance(hello, list) and hello and hello[0] == "hello"):
                 return
             info = hello[1] if len(hello) > 1 and isinstance(hello[1], dict) else {}
-            if not token_ok(token, info):
+            if not in_browser and not token_ok(token, info):     # the browser showed its cookie already
                 log.debug("Refused a client without the right token from %s", peer)
                 print(f"  ! Refused a connection from {address}: wrong or missing pairing code.", flush=True)
                 writer.write(frame(["x", "code"]))      # Mobix Preview says so on the phone
@@ -281,7 +349,12 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
                 writer.write(frame(["x", "version", __version__]))
                 await writer.drain()
                 return
-            phone = bool(info.get("remote"))
+            phone = bool(info.get("remote")) and not in_browser
+            if in_browser and page is not None:
+                page.open += 1
+            if not phone:
+                window_opened.set()
+            writers.append(writer)
             if phone and watch_phones:
                 watch_phones("connected", address, str(info.get("device") or info.get("platform") or ""))
             session = Session(send, loop, info)
@@ -307,7 +380,11 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
                 writer.close()
             except Exception:
                 pass
-            if session is not None and launch and not stay and not done.done():
+            if session is not None and in_browser and page is not None:
+                page.open -= 1
+                if launch and not stay and await _really_closed(page) and not done.done():
+                    done.set_result(None)
+            elif session is not None and launch and not stay and not done.done():
                 done.set_result(None)       # the preview window was closed: stop
 
     server = await asyncio.start_server(handle, host, port)
@@ -315,23 +392,57 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
     real_port = server.sockets[0].getsockname()[1]
     if ready:
         ready(real_port)
-    proc = None
-    if launch:
+    procs: list[subprocess.Popen] = []
+
+    async def in_browser_window(reason: str) -> None:
+        """The client in a browser window: Mobix's own window is blocked, missing, or not wanted (--web)."""
+        nonlocal page
+        root, problem = await asyncio.to_thread(get_web_client)
+        if root is None:
+            print(f"  ! {reason + ', and ' if reason else ''}{problem}.\n    Check the internet connection and run it "
+                  "again, or use your phone: python manage.py runserver --phone --no-window", flush=True)
+            if not stay and not done.done():
+                done.set_result(None)
+            return
+        page = BrowserPage(root)
+        page.port = real_port
+        name, proc = open_window(page, size)
+        if proc is not None:
+            procs.append(proc)
+        if name and reason:
+            print(f"  {reason}, so the phone opens in {name} instead.", flush=True)
+        try:
+            await asyncio.wait_for(window_opened.wait(), BROWSER_TIMEOUT if name else 0.01)
+        except asyncio.TimeoutError:
+            print(f"  No browser window opened. Open this address in a browser yourself (it works once):\n"
+                  f"  {page.address()}", flush=True)
+
+    async def own_window() -> None:
         exe = client_path()
         if exe is None:
-            raise FileNotFoundError("Mobix client not found")
+            return await in_browser_window("Mobix's own window is not here")
         args = [str(exe), "--server", f"127.0.0.1:{real_port}", "--assets", os.path.abspath(assets_dir)]
         env = dict(os.environ)
         if token:
             env["MOBIX_TOKEN"] = token      # an environment variable, not an argument: `ps` shows arguments
-        proc = subprocess.Popen(args, env=env)
+        try:
+            proc = _start(args, env)
+        except OSError as exc:
+            return await in_browser_window(why(exc))
+        procs.append(proc)
+        started = loop.time()
+        while proc.poll() is None:
+            if not window_opened.is_set() and loop.time() - started > WINDOW_TIMEOUT:
+                proc.terminate()                # hanging at an error message of Windows, most likely
+                return await in_browser_window(why(None))
+            await asyncio.sleep(0.1 if not window_opened.is_set() else 0.3)
+        if not window_opened.is_set():
+            return await in_browser_window(why(proc.returncode))
+        if not stay and not done.done():
+            done.set_result(None)
 
-        async def watch() -> None:
-            while proc.poll() is None:
-                await asyncio.sleep(0.3)
-            if not stay and not done.done():
-                done.set_result(None)
-        clients.append(asyncio.create_task(watch()))
+    if launch:
+        tasks.append(asyncio.create_task(own_window() if browser is None else in_browser_window(browser)))
     if watch_phones:
         watch_phones("listening", "", "")
     if prepare is not None:
@@ -349,8 +460,41 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
             await asyncio.Future()
     finally:
         server.close()
-        if proc is not None and proc.poll() is None:
-            proc.terminate()
+        for t in tasks:
+            t.cancel()
+        if page is not None and page.open:      # the page closes its window when the connection ends
+            for w in list(writers):
+                w.close()
+            await asyncio.sleep(0.6)
+        for proc in procs:
+            if proc.poll() is None:
+                proc.terminate()
+
+
+def _start(args: list[str], env: dict[str, str]) -> subprocess.Popen:
+    """Start the window. When Windows refuses one of its files, it ends at once instead of asking with a dialog."""
+    if os.name != "nt":
+        return subprocess.Popen(args, env=env)
+    import ctypes
+
+    kernel = ctypes.windll.kernel32
+    old = kernel.SetErrorMode(0x0001 | 0x0002)      # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX: inherited
+    try:
+        return subprocess.Popen(args, env=env)
+    finally:
+        kernel.SetErrorMode(old)
+
+
+async def _really_closed(page: BrowserPage) -> bool:
+    """A browser window went away: closed, or only loaded again (F5)?"""
+    loads = page.loads
+    await asyncio.sleep(1.5)
+    if page.loads > loads:                  # it is loading: give it time to come back
+        for _ in range(150):
+            if page.open:
+                return False
+            await asyncio.sleep(0.1)
+    return not page.open
 
 
 def _write_open(writer: asyncio.StreamWriter, data: bytes) -> None:
@@ -361,11 +505,15 @@ def _write_open(writer: asyncio.StreamWriter, data: bytes) -> None:
 def run(main: Callable[[Page], Any], view: Any = None, port: int = 0, host: str | None = None,
         assets_dir: str = "assets", ready: Callable[[int], None] | None = None, phones: bool = False,
         prepare: Callable[[], Any] | None = None, watch_phones: Callable[[str, str, str], None] | None = None,
-        **_: Any) -> None:
+        browser: str | None = None, size: tuple[int, int] = (460, 960), **_: Any) -> None:
     """Start the app: listen, open the client window and serve it until it closes.
 
     ``phones=True`` (``mobix runserver --phone``) also serves Mobix Preview on phones in the
     same Wi-Fi, and keeps running when the window closes (Ctrl+C stops it).
+
+    When Mobix's own window can't start, the same client opens in a browser window. ``browser``
+    skips the own window: "" because it was asked for (``--web``), or the reason to print.
+    ``size`` is how big that window starts.
     """
     launch = os.environ.get("MOBIX_NO_LAUNCH") != "1" and (not phones or os.environ.get("MOBIX_WINDOW", "1") == "1")
     # Every client shows a secret first: the window gets it from here, an APK from its own
@@ -374,7 +522,7 @@ def run(main: Callable[[Page], Any], view: Any = None, port: int = 0, host: str 
     token = os.environ.get("MOBIX_TOKEN") or new_token()
     try:
         asyncio.run(_serve(main, host or "127.0.0.1", port, assets_dir, launch, ready, stay=phones,
-                           token=token, prepare=prepare, watch_phones=watch_phones))
+                           token=token, prepare=prepare, watch_phones=watch_phones, browser=browser, size=size))
     except KeyboardInterrupt:
         pass
 
@@ -383,4 +531,4 @@ def available() -> bool:
     return client_path() is not None
 
 
-__all__ = ["run", "available", "client_path", "ensure_client", "new_token", "project_token", "PROTOCOL"]
+__all__ = ["run", "available", "client_path", "ensure_client", "get_client", "get_web_client", "web_client_path", "new_token", "project_token", "PROTOCOL"]

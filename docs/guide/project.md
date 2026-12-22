@@ -136,18 +136,18 @@ Every command also runs as `python manage.py <command>` inside a project.
 
 | Command                    | What it does                                                                      |
 |----------------------------|-----------------------------------------------------------------------------------|
-| `mobix new <name> [--template t] [--id com.x.app]` | Create a working project from a template (`blank` by default) |
-| `mobix templates`          | List templates: blank, notes, todo, crud, shop, chat                             |
-| `mobix startapp <name>`    | Add an app like Django's (admin.py, apps.py, models.py, tests.py, urls.py, views.py), added to INSTALLED_APPS and the project's urls.py |
-| `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--usb` (cable), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web`, `--no-admin` |
-| `mobix admin`              | Only the admin website: http://127.0.0.1:8000/admin/ (`--port`)                  |
-| `mobix makemigrations`     | Write a migration for fields you renamed, removed or changed ([guide](data.md#changing-models-later)); `showmigrations` lists them |
-| `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
-| `mobix build apk`          | APKs to install on phones, one small file per CPU type. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |
-| `mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
-| `mobix sign`               | Create your upload key once (you type the password); builds are signed from then on |
-| `mobix createsuperuser`    | Create a staff account for the admin, like Django: the password shows as `*`, a weak one gets a warning you can skip |
-| `mobix test [app]`         | Run the apps' `tests.py` (unittest), each test with a fresh in-memory database    |
-| `mobix shell`              | A Python shell with your models loaded                                            |
-| `mobix check`              | Security and release checklist (app id, signing key, secrets in code, risky permissions) |
-| `mobix doctor`             | Check what building needs                                                         |
+| `python -m mobix new <name> [--template t] [--id com.x.app]` | Create a working project from a template (`blank` by default) |
+| `python -m mobix templates`          | List templates: blank, notes, todo, crud, shop, chat                             |
+| `python -m mobix startapp <name>`    | Add an app like Django's (admin.py, apps.py, models.py, tests.py, urls.py, views.py), added to INSTALLED_APPS and the project's urls.py |
+| `python -m mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--usb` (cable), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web`, `--no-admin` |
+| `python -m mobix admin`              | Only the admin website: http://127.0.0.1:8000/admin/ (`--port`)                  |
+| `python -m mobix makemigrations`     | Write a migration for fields you renamed, removed or changed ([guide](data.md#changing-models-later)); `showmigrations` lists them |
+| `python -m mobix migrate`            | Create or update database tables (also happens automatically on start)           |
+| `python -m mobix build apk`          | APKs to install on phones, one small file per CPU type. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |
+| `python -m mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
+| `python -m mobix sign`               | Create your upload key once (you type the password); builds are signed from then on |
+| `python -m mobix createsuperuser`    | Create a staff account for the admin, like Django: the password shows as `*`, a weak one gets a warning you can skip |
+| `python -m mobix test [app]`         | Run the apps' `tests.py` (unittest), each test with a fresh in-memory database    |
+| `python -m mobix shell`              | A Python shell with your models loaded                                            |
+| `python -m mobix check`              | Security and release checklist (app id, signing key, secrets in code, risky permissions) |
+| `python -m mobix doctor`             | Check what building needs                                                         |

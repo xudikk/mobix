@@ -32,5 +32,9 @@ Releases are published by `.github/workflows/release.yml` with PyPI
 **Since 0.7, publish a GitHub Release** (not only the tag): Releases → Draft a new release →
 tag `vX.Y.Z` on `main` → Publish release. Publishing it runs `client.yml`, which attaches
 Mobix's preview window for Linux, Windows and macOS and `mobix-preview.apk` to the release.
-`mobix runserver` downloads the window from there, so a version without them has no preview.
+`mobix runserver` downloads the window from there. Where it is missing or blocked, the preview opens in a
+browser window (`mobix-client-web.zip`, also attached).
+
+GitHub cancels a macOS job that waited 15 minutes for a computer. `rerun-macos.yml` starts it again by itself, up
+to 10 times, so `mobix-client-macos.zip` can come later than the other files.
 A version number can be uploaded to PyPI only once, so every release needs a new version.

@@ -3,7 +3,7 @@
 Every themed component of Mobix on four screens (cards, input, charts, pages).
 
 ```bash
-pip install mobix
+python -m pip install mobix
 cd examples/gallery
 python manage.py runserver
 ```

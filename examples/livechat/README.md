@@ -4,10 +4,10 @@ A live chat room made with [Mobix](https://github.com/xudikk/mobix) and its WebS
 (`mobix.realtime`): every phone that opens the app sees every message the moment it is sent.
 
 ```bash
-mobix realtime                       # terminal 1: a relay server on ws://<your IP>:8765/
+python -m mobix realtime             # terminal 1: a relay server on ws://<your IP>:8765/
 python manage.py runserver           # terminal 2: the app (REALTIME_URL in livechat/settings.py)
 python manage.py runserver --phone   # on your phone too (Python runs on the computer, 127.0.0.1 works)
-mobix build apk                      # an APK: set REALTIME_URL to ws://<your IP>:8765/ first
+python -m mobix build apk            # an APK: set REALTIME_URL to ws://<your IP>:8765/ first
 python manage.py test                # two connections to an in-process relay
 ```
 
@@ -23,8 +23,8 @@ python manage.py runserver --phone   # also on your phone over Wi-Fi (scan the Q
 python manage.py createsuperuser     # an account for the admin
 python manage.py startapp blog       # another app
 python manage.py test                # every app's tests.py
-mobix build apk                      # APKs into dist/
-mobix build aab                      # bundle for Google Play
+python -m mobix build apk            # APKs into dist/
+python -m mobix build aab            # bundle for Google Play
 ```
 
 (`mobix <command>` does the same as `python manage.py <command>`.)

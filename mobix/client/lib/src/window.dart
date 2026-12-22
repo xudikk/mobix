@@ -1,14 +1,13 @@
 // The desktop window (the preview): size, frame, transparency, dragging. Not used on phones.
 
-import 'dart:io';
-
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'browser.dart';
 import 'node.dart';
+import 'os.dart';
 import 'parse.dart';
-
-bool get isDesktop => Platform.isLinux || Platform.isWindows || Platform.isMacOS;
 
 class WindowDrag extends StatelessWidget {
   final Widget child;
@@ -42,6 +41,7 @@ class WindowSync {
   }
 
   Future<void> apply(Node? page) async {
+    if (page != null && kIsWeb) return _applyBrowser(page);
     if (!isDesktop || page == null) return;
     final w = page.child('window');
     final p = w?.props ?? const <String, dynamic>{};
@@ -87,6 +87,20 @@ class WindowSync {
     }
   }
 
+  /// In a browser window only the title and the size are ours.
+  void _applyBrowser(Node page) {
+    final p = page.child('window')?.props ?? const <String, dynamic>{};
+    final title = page.s('title', 'Mobix')!;
+    if (_applied['title'] != title) browserTitle(_applied['title'] = title);
+    final width = toD(p['width']), height = toD(p['height']);
+    if (width == null || height == null) return;
+    final size = '$width x $height';
+    if (_applied['size'] != size) {
+      _applied['size'] = size;
+      browserResize(width, height);
+    }
+  }
+
   Future<void> show() async {
     if (!isDesktop || shown) return;
     shown = true;
@@ -95,6 +109,7 @@ class WindowSync {
   }
 
   Future<void> method(String name) async {
+    if (kIsWeb && name == 'close') return browserStopped();
     if (!isDesktop) return;
     switch (name) {
       case 'close':

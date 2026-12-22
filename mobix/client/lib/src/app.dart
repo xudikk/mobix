@@ -2,18 +2,21 @@
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show PlatformDispatcher;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'browser.dart';
 import 'build.dart';
 import 'more.dart';
 import 'node.dart';
+import 'os.dart';
 import 'parse.dart';
 import 'phone.dart';
 import 'remote_assets.dart';
 import 'theme.dart';
+import 'transport.dart';
 import 'wire.dart';
 import 'window.dart';
 
@@ -67,7 +70,7 @@ Future<Connection> connect(String server,
     }
   }
   String? route;            // the screen of the notification that opened the app
-  if (Platform.isAndroid) {
+  if (isAndroid) {
     try {
       route = await const MethodChannel('mobix/python').invokeMethod<String>('launchRoute');
     } catch (_) {}
@@ -78,11 +81,11 @@ Future<Connection> connect(String server,
     'hello',
     {
       'protocol': protocol,
-      'platform': Platform.operatingSystem,
+      'platform': systemName,
       'brightness': b == Brightness.dark ? 'dark' : 'light',
       'width': view.physicalSize.width / view.devicePixelRatio,
       'height': view.physicalSize.height / view.devicePixelRatio,
-      'web': false,
+      'web': kIsWeb,
       'remote': remote,
       'token': ?token,
       'device': ?device,
@@ -96,7 +99,7 @@ Future<Connection> connect(String server,
 class Connection {
   final String host;
   final int port;
-  Socket? _socket;
+  Transport? _transport;
   final _frames = FrameReader();
   void Function(dynamic msg)? _onMessage;
   final List<dynamic> _early = [];   // messages that came before the app's widgets were there to take them
@@ -121,9 +124,7 @@ class Connection {
   }
 
   Future<void> open([Duration timeout = const Duration(seconds: 5)]) async {
-    _socket = await Socket.connect(host, port, timeout: timeout);
-    _socket!.setOption(SocketOption.tcpNoDelay, true);
-    _socket!.listen(_data, onDone: _gone, onError: (_) => _gone(), cancelOnError: true);
+    _transport = await Transport.open(host, port, timeout, onData: _data, onDone: _gone);
   }
 
   void _gone() {
@@ -150,12 +151,12 @@ class Connection {
   }
 
   void send(dynamic msg) {
-    if (!_closed) _socket?.add(frame(msg));
+    if (!_closed) _transport?.add(frame(msg));
   }
 
   void close() {
     _closed = true;
-    _socket?.destroy();
+    _transport?.close();
   }
 }
 
@@ -271,15 +272,20 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
     if (fonts is! Map) return;
     await Future.wait([                          // together, so the first screen waits only for the slowest
       for (final e in fonts.entries)
-        if (_loadedFonts.add('${e.key}=${e.value}')) _loadFont(e)
+        if (_loadedFonts.add('${e.key}=${e.value is Uint8List ? (e.value as Uint8List).length : e.value}')) _loadFont(e)
     ]);
   }
 
   Future<void> _loadFont(MapEntry e) async {
     try {
-      final src = e.value.toString();
+      final file = e.value;
+      final src = file is Uint8List ? '' : file.toString();
       Uint8List bytes;
-      if (src.startsWith('http')) {
+      if (file is Uint8List) {          // a phone or a browser: Python sent the file itself
+        bytes = Uint8List.fromList(file);
+      } else if (kIsWeb) {
+        bytes = await browserFetch(src);
+      } else if (src.startsWith('http')) {
         final client = HttpClient();
         final req = await client.getUrl(Uri.parse(src));
         final res = await req.close();
@@ -394,7 +400,8 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
       'alt': kb.isAltPressed,
       'meta': kb.isMetaPressed,
     });
-    return false;
+    // Ctrl and + - 0 zoom the phone: a browser would zoom its page as well.
+    return kIsWeb && (kb.isControlPressed || kb.isMetaPressed) && const {'+', '=', '-', '0'}.contains(e.logicalKey.keyLabel);
   }
 
   @override

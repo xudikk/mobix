@@ -10,8 +10,8 @@ python manage.py runserver --phone   # also on your phone over Wi-Fi (scan the Q
 python manage.py createsuperuser     # an account for the admin
 python manage.py startapp blog       # another app
 python manage.py test                # every app's tests.py
-mobix build apk                      # APKs into dist/
-mobix build aab                      # bundle for Google Play
+python -m mobix build apk            # APKs into dist/
+python -m mobix build aab            # bundle for Google Play
 ```
 
 (`mobix <command>` does the same as `python manage.py <command>`.)

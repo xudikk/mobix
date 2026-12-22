@@ -95,7 +95,7 @@ class MobixApp:
         p.on_open_route = self._on_open_route
         object.__setattr__(p, "_mobix_on_error", self.handler_failed)   # a button's handler raised (native renderer)
         self.setup_theme()
-        if self.dev and p.window is not None and not getattr(p, "web", False):
+        if self.dev and p.window is not None and (ft.RENDERER == "native" or not getattr(p, "web", False)):
             p.title = f"{settings.APP_NAME} · Mobix live"
             p.window.always_on_top = os.environ.get("MOBIX_ON_TOP", "1") == "1"
             device_name = os.environ.get("MOBIX_DEVICE") or settings.PREVIEW_DEVICE
@@ -571,6 +571,20 @@ def load_installed_apps() -> None:
         admin.autodiscover()
 
 
+def _window_size() -> tuple[int, int]:
+    """How big a browser window with the preview starts (it adjusts itself once the phone is drawn)."""
+    from .device import DEVICES, Frame
+
+    try:
+        name = os.environ.get("MOBIX_DEVICE") or settings.PREVIEW_DEVICE
+        if name not in DEVICES:
+            return int(settings.PREVIEW_WIDTH), int(settings.PREVIEW_HEIGHT) + Frame.TITLE_BAR
+        w, h = Frame(None, DEVICES[name], lambda: None, browser=True).size
+        return w, h + Frame.TITLE_BAR
+    except Exception:           # broken settings are shown on the screen, not here
+        return 460, 960
+
+
 def run(dev: bool | None = None) -> None:
     """Start the app. ``main.py`` of every Mobix project calls this."""
     if dev is None:
@@ -605,15 +619,13 @@ def run(dev: bool | None = None) -> None:
     assets = os.path.join(project, "assets")
     assets_dir = assets if os.path.isdir(assets) else "assets"
     if ft.RENDERER == "native":
-        if mode == "web":
-            raise SystemExit("Mobix's own client has no browser version yet: run with MOBIX_RENDERER=flet "
-                             "for --web, or use --phone with the Mobix Preview app.")
         watch = None
         if mode == "phone":
             from ._phone import watcher
             watch = watcher(port)
         ft.run(main, port=port, host=host, assets_dir=assets_dir, phones=mode == "phone",
-               prepare=None if dev else prepare, watch_phones=watch)
+               prepare=None if dev else prepare, watch_phones=watch, browser=os.environ.get("MOBIX_BROWSER"),
+               size=_window_size() if dev else (460, 960))
         return
     view = ft.AppView.FLET_APP
     if mode == "web":
