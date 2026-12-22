@@ -206,6 +206,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: python "$env:GITHUB_WORKSPACE/.github/scripts/browser_window.py" shop shots "" --own-window
       - name: Windows blocks the window
+        shell: powershell          # the policy commands don't work in PowerShell 7
         run: .github/scripts/block_program.ps1 $env:EXE
       - name: The preview opens in Edge by itself
         working-directory: ${{ runner.temp }}
