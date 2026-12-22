@@ -167,6 +167,9 @@ jobs:
 
   windows-blocked:
     needs: [build, web]
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/windows-blocked.yml
 
   preview-apk:
