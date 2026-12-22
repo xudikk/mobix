@@ -6,7 +6,8 @@ name: Client
 on:
   push:
     branches: [main]
-    paths: ["mobix/client/**", "mobix/render/**", ".github/workflows/client.yml", ".github/scripts/browser_window.py",
+    paths: ["mobix/client/**", "mobix/render/**", ".github/workflows/client.yml", ".github/workflows/windows-blocked.yml",
+            ".github/scripts/browser_window.py",
             ".github/scripts/block_program.ps1", "tools/build_bridge.py", "tools/package_web.py"]
   release:
     types: [published]
@@ -165,57 +166,8 @@ jobs:
         run: gh release upload "${{ github.event.release.tag_name }}" out/mobix-client-web.zip --clobber
 
   windows-blocked:
-    # A real Windows policy (App Control, what Smart App Control is made of) refuses the unsigned window.
     needs: [build, web]
-    runs-on: windows-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: pwsh
-    env:
-      PYTHONUTF8: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - uses: actions/download-artifact@v4
-        with:
-          name: mobix-client-windows-x64.zip
-          path: dl
-      - uses: actions/download-artifact@v4
-        with:
-          name: mobix-client-web.zip
-          path: dl
-      - name: Mobix as pip installs it, with both previews in their places
-        run: |
-          python -m pip install .
-          $v = python -c "import mobix; print(mobix.__version__)"
-          Expand-Archive dl/mobix-client-windows-x64.zip "$HOME/.mobix/client/$v"
-          Expand-Archive dl/mobix-client-web.zip "$HOME/.mobix/client/$v-web"
-          "EXE=$HOME\.mobix\client\$v\mobix_client.exe" >> $env:GITHUB_ENV
-          Set-Location $env:RUNNER_TEMP
-          python -m mobix new shop -t shop
-      - name: Which of the programs have a signature
-        run: |
-          $files = @($env:EXE) + (Get-ChildItem (Split-Path $env:EXE) -Filter *.dll).FullName + @(
-            (Get-Command python).Source, "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
-            (Join-Path (Split-Path (Get-Command python).Source) "Scripts\mobix.exe"))
-          $files | Get-AuthenticodeSignature | Format-Table Status, @{n="Signer"; e={($_.SignerCertificate.Subject -split ",")[0]}}, Path -AutoSize | Out-String -Width 200
-      - name: Without a policy Mobix's own window opens
-        working-directory: ${{ runner.temp }}
-        run: python "$env:GITHUB_WORKSPACE/.github/scripts/browser_window.py" shop shots "" --own-window
-      - name: Windows blocks the window
-        shell: powershell          # the policy commands don't work in PowerShell 7
-        run: .github/scripts/block_program.ps1 $env:EXE
-      - name: The preview opens in Edge by itself
-        working-directory: ${{ runner.temp }}
-        run: python "$env:GITHUB_WORKSPACE/.github/scripts/browser_window.py" shop shots "Windows blocked Mobix's own window (mobix_client.exe has no signature), so the phone opens in Microsoft Edge instead."
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: windows-browser-window
-          path: ${{ runner.temp }}/shots
+    uses: ./.github/workflows/windows-blocked.yml
 
   preview-apk:
     # Mobix Preview for phones: the client without Python, connects to `mobix runserver --phone`.
