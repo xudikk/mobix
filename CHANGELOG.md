@@ -22,6 +22,8 @@
 - An app whose project can't be loaded shows what went wrong instead of a blank screen.
 - `mobix.http` no longer carries an `Authorization` header along when a server redirects to another one, and refuses a redirect from https to http.
 
+0.8.0 was released on GitHub only, its upload to PyPI never started: `pip install -U mobix` goes from 0.7.3 to 0.9.0 and brings everything listed under 0.8.0 too. A published release now starts the upload by itself, whether or not GitHub reports its tag.
+
 No new packages. Existing apps need no change. Install Mobix Preview 0.9.0 on the phone for the new features in `runserver --phone`.
 
 ## 0.8.0

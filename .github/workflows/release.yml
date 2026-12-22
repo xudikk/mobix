@@ -1,10 +1,18 @@
 name: Release to PyPI
 
-# Runs when a version tag is pushed, e.g. `git tag v0.3.0 && git push origin v0.3.0`.
+# Runs when a GitHub Release is published, and when a version tag is pushed. Two triggers on purpose: GitHub
+# started nothing for the tag of 0.8.0, only for its release. Whichever comes second finds the files on PyPI
+# and leaves them. By hand: Actions > Release to PyPI > Run workflow, with the tag chosen in place of "main".
 # Publishing uses PyPI Trusted Publishing (no API token stored anywhere).
 on:
+  release:
+    types: [published]
   push:
     tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref_name }}
 
 jobs:
   build:
@@ -54,3 +62,5 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
