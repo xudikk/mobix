@@ -34,6 +34,14 @@ def screen():
         words = [w for w in re.findall(r' (?:text|content-desc|resource-id)="([^"]+)"', node)]
         x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
         out += [(w, (x1 + x2) // 2, (y1 + y2) // 2) for w in words]
+    # A slow emulator: "Pixel Launcher isn't responding" lies over the app. One about the app itself stays: it is a failure.
+    stuck = [t for t, _, _ in out if t.endswith("isn't responding")]
+    wait = [(x, y) for t, x, y in out if t == "android:id/aerr_wait"]
+    if stuck and wait and not stuck[0].startswith("Places"):
+        print(f"   {stuck[0]} (the emulator): Wait", flush=True)
+        adb("shell", "input", "tap", *map(str, wait[0]))
+        time.sleep(1)
+        return []
     return out
 
 
