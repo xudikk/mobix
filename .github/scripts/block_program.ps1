@@ -8,7 +8,7 @@ $xml = Join-Path $dir "policy.xml"
 $base = Join-Path $dir "allow.xml"              # a copy: Merge-CIPolicy opens it for writing
 Get-Content "$env:windir\schemas\CodeIntegrity\ExamplePolicies\AllowAll.xml" -Raw | Set-Content $base -Encoding UTF8
 Say "rules for $Program"
-$deny = New-CIPolicyRule -DriverFilePath $Program -Level Hash -Deny
+$deny = New-CIPolicyRule -FilePathRule $Program -Deny      # by its place: a rule by hash scans for minutes
 Say "merge"
 Merge-CIPolicy -PolicyPaths $base -Rules $deny -OutputFilePath $xml | Out-Null
 $said = "$(Set-CIPolicyIdInfo -FilePath $xml -PolicyName 'Mobix test' -ResetPolicyID)"
