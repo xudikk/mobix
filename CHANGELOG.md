@@ -20,6 +20,7 @@
 - **`ANDROID_PERMISSIONS` reaches the APK again.** Since 0.7 it was ignored. Short names work: `"location"`, `"notifications"`.
 - A field without a default that was taken out of a model made every new row fail (`NOT NULL constraint failed`); so did `null=True` added later. A required `ForeignKey` added to a table with rows stopped the app at start.
 - An app whose project can't be loaded shows what went wrong instead of a blank screen.
+- `realtime`: a message sent in the very moment the connection opened could wait until the next reconnect.
 - `mobix.http` no longer carries an `Authorization` header along when a server redirects to another one, and refuses a redirect from https to http.
 
 0.8.0 was released on GitHub only, its upload to PyPI never started: `pip install -U mobix` goes from 0.7.3 to 0.9.0 and brings everything listed under 0.8.0 too. A published release now starts the upload by itself, whether or not GitHub reports its tag.

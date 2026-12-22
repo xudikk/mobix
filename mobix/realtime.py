@@ -201,6 +201,7 @@ class WebSocket:
         self._outbox: collections.deque = collections.deque(maxlen=100)
         self._lock = threading.RLock()
         self._send_lock = threading.Lock()
+        self._flush_lock = threading.Lock()
         self._sock: socket.socket | None = None
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -260,6 +261,8 @@ class WebSocket:
         if self.status == OPEN and self._write(*frame):
             return True
         self._outbox.append(frame)
+        if self.status == OPEN:      # it opened just now, maybe after the waiting messages had gone out
+            self._flush()
         if self._thread is None or not self._thread.is_alive():
             self.connect()
         return False
@@ -292,6 +295,12 @@ class WebSocket:
         except OSError:
             return False
 
+    def _flush(self) -> None:
+        """Send what waited for the connection, in order."""
+        with self._flush_lock:
+            while self._outbox and self._write(*self._outbox[0]):
+                self._outbox.popleft()
+
     def _run(self) -> None:
         delay = 1.0
         while not self._stop.is_set():
@@ -307,8 +316,7 @@ class WebSocket:
                 with self._lock:
                     self._sock = sock
                 self._set_status(OPEN)
-                while self._outbox and self._write(*self._outbox[0]):
-                    self._outbox.popleft()
+                self._flush()
                 try:
                     self._read_loop(sock, rest)
                 except Exception as exc:

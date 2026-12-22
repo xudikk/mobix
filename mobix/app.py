@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import logging
 import os
 import sys
+import threading
 import traceback
 from typing import Any
 
@@ -55,6 +57,9 @@ class MobixApp:
         self._dirty: set[int] = set()   # ids of views whose contents changed since the last draw
         self._navs: dict[tuple, Any] = {}   # bottom bars kept between tab switches, so they animate
         self.last_error: BaseException | None = None   # what the last screen that failed to build raised
+        # The window and the phone draw on one thread. In tests a message from a server arrives on another one,
+        # and an older drawing must not land on top of a newer one.
+        self._drawing: Any = contextlib.nullcontext() if hasattr(page, "run_task") else threading.RLock()
         self.broken: Exception | None = None   # the project could not be loaded (show_errors=True)
         try:
             self.load_project()
@@ -402,6 +407,10 @@ class MobixApp:
 
     def refresh(self, request: Request | None = None) -> None:
         """Redraw one screen (or the top one) in place, keeping the back stack and the page itself."""
+        with self._drawing:
+            self._refresh(request)
+
+    def _refresh(self, request: Request | None) -> None:
         if not self.stack:
             return
         index, found = len(self.stack) - 1, False
