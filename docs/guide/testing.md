@@ -24,6 +24,12 @@ class NoteTests(TestCase):
 
 Every test starts with an empty in-memory database with all tables made. `screen.find(ui.TextField)` returns controls of a type, `screen.error` is `True` when the view raised, and `self.screen` is whatever is shown now.
 
+Say what the phone answers with `phone_answers` (or give a `PhoneError("denied")`); without an answer the call waits, as when the person goes back:
+
+```python
+self.page.phone_answers["location"] = (41.31, 69.28)     # also "camera" and "pick", with a list of PhoneFile
+```
+
 ```bash
 python manage.py test               # every app
 python manage.py test notes         # one app

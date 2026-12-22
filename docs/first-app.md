@@ -63,7 +63,7 @@ class Book(db.Model):
         return self.title
 ```
 
-There is no `makemigrations`: the `library_book` table is created (and new columns added) when the app starts.
+The `library_book` table is created, and new columns added, when the app starts. (`makemigrations` is only for [renaming, removing or changing](guide/data.md#changing-models-later) a field later.)
 
 ## 4. The screens (6 minutes)
 

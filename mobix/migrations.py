@@ -639,16 +639,51 @@ def schema_file() -> Path:
 
 
 def _before(now: dict[str, Any]) -> dict[str, Any]:
+    written = {(app, f.stem): f for app, folder in folders().items() for f in files(folder)}
     try:
-        return json.loads(schema_file().read_text("utf-8"))["tables"]
+        saved = json.loads(schema_file().read_text("utf-8"))
+        state, known = saved["tables"], {tuple(n.split("/")) for n in saved["migrations"]}
     except (OSError, ValueError, KeyError):
-        return _describe_database(now)
+        state, known = _describe_database(now), applied()
+    for (app, name), f in written.items():         # written by hand since then: nothing to ask about those
+        if (app, name) not in known:
+            for op in load(f, app).operations:
+                _foresee(state, now, app, op)
+    return state
+
+
+def _foresee(state: dict[str, Any], now: dict[str, Any], app: str, op: Operation) -> None:
+    """Change the described tables the way ``op`` will change the real ones."""
+    model = getattr(op, "model", None) or getattr(op, "name", None) or getattr(op, "old", None)
+    table = next((t for t, d in state.items() if d["app"] == app and d["model"].lower() == str(model).lower()), None)
+    if table is None:
+        return
+    cols = state[table]["columns"]
+    if isinstance(op, RemoveField):
+        cols.pop(_find(cols, op.name), None)
+    elif isinstance(op, DeleteModel):
+        del state[table]
+    elif isinstance(op, RenameModel):
+        new = next((t for t, d in now.items() if d["app"] == app and d["model"].lower() == op.new.lower()), None)
+        if new:
+            state[new] = {**state.pop(table), "model": now[new]["model"]}
+    elif isinstance(op, (RenameField, AlterField)):
+        old = _find(cols, op.old if isinstance(op, RenameField) else op.name)
+        if old is None:
+            return
+        was = cols.pop(old)
+        if isinstance(op, RenameField):
+            new = f"{op.new}_id" if old == f"{op.old}_id" and not op.new.endswith("_id") else op.new
+            cols[new] = {**was, "field": op.new}
+        else:
+            cols[old] = now.get(table, state[table])["columns"].get(old, was)
 
 
 def save_schema() -> None:
     """Remember the models as they are: the next makemigrations compares with this."""
+    names = sorted(f"{app}/{f.stem}" for app, folder in folders().items() for f in files(folder))
     text = json.dumps({"about": "Written by mobix (makemigrations and build). Keep it in git.",
-                       "tables": _describe_models()}, indent=1, ensure_ascii=False) + "\n"
+                       "migrations": names, "tables": _describe_models()}, indent=1, ensure_ascii=False) + "\n"
     f = schema_file()
     if not f.exists() or f.read_text("utf-8") != text:
         f.write_text(text, "utf-8")

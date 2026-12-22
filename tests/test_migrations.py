@@ -318,3 +318,23 @@ def test_the_apk_carries_migrations_but_not_the_database(shop):
     names = zipfile.ZipFile(out).namelist()
     assert "shop/migrations/0001_rename_title_to_name.py" in names and "mobix/migrations.py" in names
     assert not [n for n in names if "sqlite3" in n or "mobix-schema" in n]
+
+
+def test_a_migration_written_by_hand_is_not_asked_about(shop):
+    """RunPython plus RemoveField, as in the docs: makemigrations and build know that the fields are taken care of."""
+    shop.cli("makemigrations")                                           # mobix-schema.json of V1
+    shop.models(V1.replace('title = db.CharField(max_length=200, db_index=True)', 'name = db.CharField(max_length=200)')
+                  .replace("    rank = db.IntegerField()\n", "").replace("price = db.CharField()", "price = db.IntegerField()")
+                  .replace("folder = db.ForeignKey(Folder)", "box = db.ForeignKey(Folder)")
+                + "\nclass Tag(db.Model):\n    text = db.CharField()\n")
+    code, out = shop.cli("makemigrations", "--empty", "shop", "--name", "mine")
+    assert code == 0, out
+    (shop.path / "shop" / "migrations" / "0001_mine.py").write_text(
+        "from mobix import migrations as m\n\nclass Migration(m.Migration):\n    operations = [\n"
+        "        m.RunPython(lambda: None), m.RenameField('note', 'title', 'name'), m.RemoveField('note', 'rank'),\n"
+        "        m.AlterField('note', 'price'), m.RenameField('note', 'folder', 'box')]\n")
+    code, out = shop.cli("makemigrations")
+    assert code == 0 and "No changes" in out, out
+    shop.models((shop.path / "shop" / "models.py").read_text().replace("    due = db.CharField()\n", ""))
+    code, out = shop.cli("makemigrations")
+    assert code == 1 and "--remove shop.Note.due" in out and "rank" not in out, out

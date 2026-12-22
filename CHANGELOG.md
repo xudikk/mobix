@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.9.0
+
+**Data**
+
+- **Rename, remove and change fields without losing people's data.** `mobix makemigrations` compares the models with what was shipped, asks ("Did you rename title to name?") and writes a migration like Django's. Phones run the ones they haven't had, once, also when they skipped versions; each is all or nothing. `RunPython` moves data with your models. `mobix build` warns when a field is gone without a migration.
+- **`mobix.sync`: models that stay in step with a Django REST (or any REST) server and work without internet.** `@sync.register("notes/")` on the model and `SYNC_URL` in the settings. Only changed fields are sent, a refused record is kept with the server's reason, and a broken server deletes nothing on the phone.
+
+**The phone**
+
+- **Camera, photos, files, location and notifications:** `request.take_photo`, `record_video`, `pick_image`, `pick_file`, `get_location`, `notify` (now, later, every day; a tap opens a screen), `cancel_notification`. Camera and files need no permission. They work in `runserver --phone` too, and tests can say what the phone answers.
+- **`ui.WebView` and `ui.Video`**, with the phone's own web view and player.
+- **`mobix build apk --install`:** builds for the phone on the cable, installs and opens the app.
+- New example: `examples/places`.
+
+**Fixes**
+
+- **`assets/icon.png` is the app's icon again.** Since 0.7 every APK had Flutter's own icon.
+- **`ANDROID_PERMISSIONS` reaches the APK again.** Since 0.7 it was ignored. Short names work: `"location"`, `"notifications"`.
+- A field without a default that was taken out of a model made every new row fail (`NOT NULL constraint failed`); so did `null=True` added later. A required `ForeignKey` added to a table with rows stopped the app at start.
+- An app whose project can't be loaded shows what went wrong instead of a blank screen.
+- `mobix.http` no longer carries an `Authorization` header along when a server redirects to another one, and refuses a redirect from https to http.
+
+No new packages. Existing apps need no change. Install Mobix Preview 0.9.0 on the phone for the new features in `runserver --phone`.
+
 ## 0.8.0
 
 **Fixes**

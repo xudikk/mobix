@@ -1,6 +1,50 @@
 # Data, forms, accounts, admin
 
 
+## Changing models later
+
+New models and new fields need nothing: tables and columns are added when the app starts, on your computer and on every phone. For a field you **rename, remove or change the type of**, write a migration, so that people who already have the app keep their data:
+
+```bash
+python manage.py makemigrations
+#   Did you rename notes.Note.title to name? [y/N]: y
+#   ✔ notes/migrations/0001_rename_title_to_name.py
+```
+
+```python
+# notes/migrations/0001_rename_title_to_name.py
+from mobix import migrations
+
+class Migration(migrations.Migration):
+    operations = [
+        migrations.RenameField("note", "title", "name"),
+    ]
+```
+
+The file goes into the APK. After the update each phone runs the migrations it hasn't had, once and in order, also when it skipped a few versions. Each one runs completely or not at all. A new install starts from today's models and skips the old migrations. On your own computer `runserver` and `migrate` run them too, and keep a copy of the database before (`db.sqlite3.before-migrate`).
+
+| Operation | |
+|---|---|
+| `RenameField("note", "title", "name")` | every value moves along |
+| `RemoveField("note", "rank")` | the column and its values are deleted |
+| `AlterField("note", "price")` | the column takes the model's new type, `null` or `unique`. Values are converted (`"12"` to `12`); one that can't be becomes the default. Your own way: `convert=lambda v: int(v * 100)` |
+| `RenameModel("Folder", "Box")`, `DeleteModel("Folder")` | the whole table |
+| `RunPython(function)`, `RunSQL("...")` | your own step |
+
+To move data between fields, start an empty migration (`makemigrations --empty people`) and put a `RunPython` before the `RemoveField`. It uses your models as they are now, and the old columns are still on each object:
+
+```python
+def join_names():
+    for p in Person.objects.all():
+        p.full_name = f"{p.first} {p.last}"
+        p.save()
+
+operations = [migrations.RunPython(join_names),
+              migrations.RemoveField("person", "first"), migrations.RemoveField("person", "last")]
+```
+
+`makemigrations` compares your models with `mobix-schema.json`, which it and `mobix build` write next to `manage.py`. Keep that file in git. `mobix build` warns when a field is gone without a migration. In scripts, answer with `--rename notes.Note.title=name`, `--remove notes.Note.rank` or `--keep notes.Note.rank`; `makemigrations --empty notes` starts an empty one, and `showmigrations` lists them.
+
 ## Accounts, forms and admin
 
 New projects come with them turned on:

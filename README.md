@@ -19,7 +19,7 @@ mobix build aab                      # Google Play bundle: dist/mysite-0.1.0.aab
 
 `mobix <command>` and `python manage.py <command>` are the same thing.
 
-**Documentation: [xudikk.github.io/mobix](https://xudikk.github.io/mobix/)**: [First app in 15 minutes](https://xudikk.github.io/mobix/first-app/) · [Themes](https://xudikk.github.io/mobix/design/themes/) · [Components](https://xudikk.github.io/mobix/design/components/) · [Motion](https://xudikk.github.io/mobix/design/motion/) · [Templates](https://xudikk.github.io/mobix/templates/) · [Guide](https://xudikk.github.io/mobix/guide/project/). Runnable examples: [`examples/books`](https://github.com/xudikk/mobix/tree/main/examples/books) (the tutorial) and [`examples/gallery`](https://github.com/xudikk/mobix/tree/main/examples/gallery) (every component).
+**Documentation: [xudikk.github.io/mobix](https://xudikk.github.io/mobix/)**: [First app in 15 minutes](https://xudikk.github.io/mobix/first-app/) · [Themes](https://xudikk.github.io/mobix/design/themes/) · [Components](https://xudikk.github.io/mobix/design/components/) · [Motion](https://xudikk.github.io/mobix/design/motion/) · [Templates](https://xudikk.github.io/mobix/templates/) · [Guide](https://xudikk.github.io/mobix/guide/project/). Runnable examples: [`examples/books`](https://github.com/xudikk/mobix/tree/main/examples/books) (the tutorial) and [`examples/gallery`](https://github.com/xudikk/mobix/tree/main/examples/gallery) (every component), [`examples/places`](https://github.com/xudikk/mobix/tree/main/examples/places) (camera, location, notifications, map page and video).
 
 <p>
   <img src="https://raw.githubusercontent.com/xudikk/mobix/main/docs/phone-shop.png" width="200" alt="Shop template, clean theme">
@@ -30,7 +30,7 @@ mobix build aab                      # Google Play bundle: dist/mysite-0.1.0.aab
 
 *Real screenshots of `mobix runserver`: the shop (clean theme), finance (glass, dark), chat (soft) and news (clean, dark) templates, exactly as `mobix new` makes them. The preview is a phone, not a box: rounded body, status bar with the clock, camera cut-out and gesture bar, at the device's real size. Save a file and the screen updates in place, no rebuild, no restart.*
 
-> **Status: alpha (0.8).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
+> **Status: alpha (0.9).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
 
 ---
 
@@ -42,11 +42,15 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 |--------------------------|--------------------------------------------------------------------------|
 | Screens and navigation   | `urls.py` with `path("notes/<int:pk>/", views.detail, name="detail")`, `include()`, `app_name` |
 | Data that survives       | `models.py` with a small ORM over SQLite; tables are created for you     |
+| Changing models later    | `makemigrations`: rename, remove or convert a field, and people keep their data when they update |
 | Accounts                 | `mobix.auth`: sign up, log in, log out, `@login_required`, sessions      |
 | Forms                    | `mobix.forms`: validation with errors under each field, `ModelForm`      |
 | An admin website         | `mobix.admin`: in your browser, with a sidebar of your apps and models, dashboard, search, filters, add, edit, delete, light and dark themes, works on small screens; staff only |
 | Safe defaults            | scrypt password hashes, login throttling, parameterised SQL, `mobix check` |
 | Talking to a server      | `mobix.http`: HTTPS/JSON client; `request.background()` keeps the UI smooth |
+| Sync, offline too        | `@sync.register("notes/")` on a model: it stays in step with a Django REST server, and works without internet |
+| The phone itself         | `request.take_photo()`, `pick_image()`, `pick_file()`, `get_location()`, `notify(..., at=...)` |
+| Web pages and video      | `ui.WebView(url)`, `ui.Video(src)`: the phone's own web view and player, no extra engine in the APK |
 | Live updates             | `mobix.realtime`: a WebSocket client that reconnects by itself; `room.listen(request, ...)` redraws the screen on each message (`mobix realtime` for a test server) |
 | Small saved settings     | `mobix.storage`: `storage.set("theme", "dark")`, kept across restarts     |
 | A modern look            | `THEME = "clean"` (or `material`, `soft`, `glass`): colours, fonts (Inter, Manrope), corners, shadows, light/dark, in one line |
@@ -190,8 +194,9 @@ Every command also runs as `python manage.py <command>` inside a project.
 | `mobix startapp <name>`    | Add an app like Django's (admin.py, apps.py, models.py, tests.py, urls.py, views.py), added to INSTALLED_APPS and the project's urls.py |
 | `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--usb` (cable), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web` (needs `mobix[flet]`), `--no-admin` |
 | `mobix admin`              | Only the admin website: http://127.0.0.1:8000/admin/ (`--port`)                  |
+| `mobix makemigrations`     | Write a migration for fields you renamed, removed or changed; `mobix showmigrations` lists them |
 | `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
-| `mobix build apk`          | APKs to install on phones, one small file per CPU type. After a Python-only change it rebuilds in seconds. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |
+| `mobix build apk`          | APKs to install on phones, one small file per CPU type. After a Python-only change it rebuilds in seconds. `--install` puts it on the phone on the USB cable and opens it. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |
 | `mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
 | `mobix sign`               | Create your upload key once (you type the password); builds are signed from then on |
 | `mobix realtime`           | A WebSocket relay to try live messages with (development only, `--port`)        |
@@ -442,7 +447,7 @@ def feedback(request):
 - **Errors**: tracebacks show only in `runserver`; a built app shows a short message.
 - **Redirects** after login only go to screens inside the app.
 - **Admin website**: listens on 127.0.0.1 only and refuses other Host headers (no DNS rebinding); active staff accounts only, with the same password checks and login limit; HttpOnly, SameSite=Strict session cookie of which only a hash is kept; a CSRF token and an Origin check on every form; a strict Content-Security-Policy with no scripts at all, X-Frame-Options DENY and no-store; tracebacks never reach the browser.
-- **The app's own connection**: Python and the Flutter client talk over a local socket, and a client must show a random pairing code first. In an APK the code is made on the phone at every launch, so another app on the same phone can't connect to your app's Python and read or drive its screens. `runserver --phone` prints its code in the address and QR code. Messages from a client are limited to 8 MB, and Mobix Preview can fetch pictures only from the project's `assets/` folder.
+- **The app's own connection**: Python and the Flutter client talk over a local socket, and a client must show a random pairing code first. In an APK the code is made on the phone at every launch, so another app on the same phone can't connect to your app's Python and read or drive its screens. `runserver --phone` prints its code in the address and QR code. Messages from a client are limited to 8 MB, and Mobix Preview can fetch pictures only from the project's `assets/` folder and the files the app itself keeps (`media/`).
 - **Signing keys** stay outside the project; passwords are never written or printed.
 - **`mobix check`** flags placeholder app ids, a missing upload key, secrets in code (anything in an APK can be read) and permissions Google Play asks you to justify.
 
@@ -484,10 +489,10 @@ Where it came from: SQLite in WAL mode with `synchronous=NORMAL`, transactions, 
 
 The shop template, built both ways in CI and run in the same Android emulator (Pixel 6, Android 14, December 2026; [`native-apk.yml`](https://github.com/xudikk/mobix/blob/main/.github/workflows/native-apk.yml)):
 
-| | Mobix 0.7 (own client) | 0.6 (Flet) |
+| | Mobix 0.9 (own client; speed and memory measured with 0.7) | 0.6 (Flet) |
 |---|---|---|
-| `shop-…-arm64-v8a.apk` (phones) | **37.3 MB** | 57.5 MB |
-| `shop-…-x86_64.apk` (emulators) | 38.9 MB | 59.5 MB |
+| `shop-…-arm64-v8a.apk` (phones) | **38.2 MB** | 57.5 MB |
+| `shop-…-x86_64.apk` (emulators) | 39.7 MB | 59.5 MB |
 | Memory of the running app (PSS) | **109 MB** | 164 MB |
 | Start to first screen, later launches (median, two CI runs) | **3.6 s / 5.0 s** | 4.1 s / 6.9 s |
 | First launch after install (two CI runs) | **3.8 s / 6.1 s** | 5.8 s / 7.8 s |
@@ -514,7 +519,7 @@ The key lives in your home folder, not in the project, so it never ends up in gi
 
 ## What works today
 
-Tested (`pytest`, more than 220 tests) and run for real:
+Tested (`pytest`, more than 260 tests) and run for real:
 
 - `mobix new` and `startapp` in Django's layout, `python manage.py` commands, every template's own `tests.py`, routing, navigation, the ORM and auto-migration
 - `mobix runserver` in a real Flutter desktop window: navigation with sliding screens, tabs, refresh in place, and hot reload in ~30 ms
@@ -525,8 +530,11 @@ Tested (`pytest`, more than 220 tests) and run for real:
 - `mobix sign` key creation (password via environment only)
 - sign up, log in, log out and password rules in the real preview window; throttling in tests
 - `mobix build apk` and `mobix build aab`: built by the CI workflow on every push, with Flutter downloaded by Mobix itself ([`ci.yml`](https://github.com/xudikk/mobix/blob/main/.github/workflows/ci.yml), artifact `mobix-notes-sample`)
+- renaming, removing and converting fields on databases of older versions, also when a version was skipped; an update of an installed app in the emulator
+- in an Android emulator, on every push: location, the file picker, the camera app, a notification while the app is closed and a tap on it, a web page and a video to its end (no real phone yet)
+- sync against a real Django REST Framework server with two phones, and against a server that breaks off, refuses and answers nonsense
 
-Not yet: iOS, push notifications.
+Not yet: iOS, push notifications from a server, syncing while the app is closed.
 
 ## Roadmap
 
@@ -537,8 +545,8 @@ Not yet: iOS, push notifications.
 5. **0.5 – Feels like a phone**: screens slide in and out, refresh in place, `runserver --phone` over Wi-Fi, the admin as a website.
 6. **0.6 – Design**: four themes with light and dark, bundled fonts, transitions and entrance animations, skeletons, 30+ themed components with charts, shop, chat, finance and news templates, a documentation site.
 7. **0.7 – Own client**: Mobix draws with its own Flutter client and protocol instead of Flet, python.org's Python in the APK, Mobix Preview for phones, 4 packages instead of 55, smaller and lighter APKs.
-8. **0.8 – Preview and speed** (released): `runserver --phone` that connects or says why not, `--usb`, a first build that survives a broken download, refreshes that send only what changed, tabs, date and time pickers, Markdown, share and open links.
-9. **0.9 – Data and devices** (next): renaming and removing columns without losing data, camera, files, location and notifications, offline-first sync with a Django or REST backend, web pages and video in a screen, `build apk --install`.
+8. **0.8 – Preview and speed**: `runserver --phone` that connects or says why not, `--usb`, a first build that survives a broken download, refreshes that send only what changed, tabs, date and time pickers, Markdown, share and open links.
+9. **0.9 – Data and devices** (this): renaming and removing columns without losing data, camera, files, location and notifications, offline-first sync with a Django or REST backend, web pages and video in a screen, `build apk --install`.
 10. **Later**: push notifications from a server, iOS, the browser preview on the own client; Rust only where profiling shows computation is the bottleneck.
 
 ## Compared with

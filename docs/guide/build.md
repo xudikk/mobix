@@ -5,10 +5,10 @@
 
 The shop template, built both ways in CI and run in the same Android emulator (Pixel 6, Android 14, December 2026; [`native-apk.yml`](https://github.com/xudikk/mobix/blob/main/.github/workflows/native-apk.yml)):
 
-| | Mobix 0.7 (own client) | 0.6 (Flet) |
+| | Mobix 0.9 (own client; speed and memory measured with 0.7) | 0.6 (Flet) |
 |---|---|---|
-| `shop-…-arm64-v8a.apk` (phones) | **37.3 MB** | 57.5 MB |
-| `shop-…-x86_64.apk` (emulators) | 38.9 MB | 59.5 MB |
+| `shop-…-arm64-v8a.apk` (phones) | **38.2 MB** | 57.5 MB |
+| `shop-…-x86_64.apk` (emulators) | 39.7 MB | 59.5 MB |
 | Memory of the running app (PSS) | **109 MB** | 164 MB |
 | Start to first screen, later launches (median, two CI runs) | **3.6 s / 5.0 s** | 4.1 s / 6.9 s |
 | First launch after install (two CI runs) | **3.8 s / 6.1 s** | 5.8 s / 7.8 s |
@@ -18,11 +18,19 @@ What fills the arm64 APK (compressed): the Flutter engine ~11.8 MB, Mobix's clie
 
 The emulator in CI has no graphics card, so every start there is slow; on a phone both are faster (not measured on a real phone yet). Start-up is read from a screen recording of each launch, the same way for both; it changes with the speed of the CI computer, so two runs are shown. `mobix build aab` makes the Google Play bundle (about 29 MB for the Notes app).
 
+## Onto your phone
+
+```bash
+mobix build apk --install       # builds for the phone on the USB cable, installs the app and opens it
+```
+
+The phone needs USB debugging (Settings → About phone → tap Build number 7 times, then Developer options). Mobix looks for it before it builds, and builds for its processor. The app's data stays when you install a new version over it.
+
 ## Build time
 
 The **first build on a computer downloads the build tools once**: Flutter (a 35 MB git clone of its version, then the Dart SDK, about 220 MB; the 1.9 GB archive only if git is missing), the Android SDK, Java 17 (about 200 MB), plus Gradle's packages. An APK needs no NDK and no CMake: the C bridge to Python comes ready from Mobix's release, and Mobix takes the debug symbols out of Flutter's engine itself (`mobix build aab` still downloads the NDK). A download that breaks goes on where it stopped, and a build that the connection broke runs again by itself; its whole output is in `build/mobix-native/build.log`. Android's SDK licenses are shown in the terminal the first time, for you to accept. The tools are kept in your home folder (`~/flutter/3.47.9`, `~/Android/sdk` or Android Studio's SDK, `~/java`, `~/.gradle`, and Python's Android build in `~/.mobix/python-android`) and shared by every Mobix project, so **later builds download nothing**. If you already have Flutter of the same version on your PATH, or the Android SDK in `ANDROID_HOME`, they are used as they are. `mobix doctor` shows what is already there.
 
-Each project also keeps its last APK in `build/mobix-native/shell`. When only your Python code changed (the usual case), the next `mobix build apk` puts the new code into that APK and signs it again, without Flutter or Gradle: **2–4 seconds** (Windows CI). A new Mobix version, a new `APP_ID`, `APP_NAME`, `VERSION` or `BUILD_NUMBER`, or other CPU types make a full build, which also reuses Gradle's work (11–18 s in CI with warm tools). `mobix build apk --clean` throws everything away and starts over; `MOBIX_FULL_BUILD=1` forces a full build. Before building, Mobix prints which tools it found and which it will download.
+Each project also keeps its last APK in `build/mobix-native/shell`. When only your Python code changed (the usual case), the next `mobix build apk` puts the new code into that APK and signs it again, without Flutter or Gradle: **2–4 seconds** (Windows CI). A new Mobix version, a new `APP_ID`, `APP_NAME`, `VERSION` or `BUILD_NUMBER`, another icon (`assets/icon.png`) or other `ANDROID_PERMISSIONS`, or other CPU types make a full build, which also reuses Gradle's work (11–18 s in CI with warm tools). `mobix build apk --clean` throws everything away and starts over; `MOBIX_FULL_BUILD=1` forces a full build. Before building, Mobix prints which tools it found and which it will download.
 
 ## Signing
 

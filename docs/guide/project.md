@@ -141,6 +141,7 @@ Every command also runs as `python manage.py <command>` inside a project.
 | `mobix startapp <name>`    | Add an app like Django's (admin.py, apps.py, models.py, tests.py, urls.py, views.py), added to INSTALLED_APPS and the project's urls.py |
 | `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--usb` (cable), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web`, `--no-admin` |
 | `mobix admin`              | Only the admin website: http://127.0.0.1:8000/admin/ (`--port`)                  |
+| `mobix makemigrations`     | Write a migration for fields you renamed, removed or changed ([guide](data.md#changing-models-later)); `showmigrations` lists them |
 | `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
 | `mobix build apk`          | APKs to install on phones, one small file per CPU type. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |
 | `mobix build aab`          | Android App Bundle to upload to Google Play (Play sends each phone only its part) |
