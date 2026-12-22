@@ -99,6 +99,12 @@ jobs:
           cache: true
       - name: Build
         working-directory: mobix/client
+        env:
+          # Android's usual public debug key, the same in every release: a new Mobix Preview installs over the
+          # old one. It protects nothing (the app holds no data); apps you build never use it.
+          MOBIX_SIGN_STORE: ${{ github.workspace }}/.github/preview-debug.p12
+          MOBIX_SIGN_ALIAS: androiddebugkey
+          MOBIX_SIGN_PASSWORD: android
         run: |
           flutter pub get
           flutter build apk --release --no-tree-shake-icons \

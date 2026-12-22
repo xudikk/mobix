@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,21 +46,72 @@ class Endpoint {
   String toString() => token == null ? '$host:$port' : '$host:$port/$token';
 }
 
+const protocol = 1;
+
+/// Connect and say hello. Tries again for a while: Python may still be starting.
+Future<Connection> connect(String server,
+    {int tries = 400, bool remote = false, String? token, String? device, Duration? timeout}) async {
+  final at = Endpoint.parse(server);
+  token ??= at.token;
+  late Connection conn;
+  for (var attempt = 0;; attempt++) {
+    conn = Connection(at.host, at.port)..remote = remote;
+    try {
+      await conn.open(timeout ?? const Duration(seconds: 5));
+      break;
+    } catch (e) {
+      if (attempt >= tries) rethrow;
+      await Future.delayed(Duration(milliseconds: attempt < 100 ? 20 : 100));
+    }
+  }
+  final view = PlatformDispatcher.instance.views.first;
+  final b = PlatformDispatcher.instance.platformBrightness;
+  conn.send([
+    'hello',
+    {
+      'protocol': protocol,
+      'platform': Platform.operatingSystem,
+      'brightness': b == Brightness.dark ? 'dark' : 'light',
+      'width': view.physicalSize.width / view.devicePixelRatio,
+      'height': view.physicalSize.height / view.devicePixelRatio,
+      'web': false,
+      'remote': remote,
+      'token': ?token,
+      'device': ?device,
+    }
+  ]);
+  return conn;
+}
+
 class Connection {
   final String host;
   final int port;
   Socket? _socket;
   final _frames = FrameReader();
-  void Function(dynamic msg)? onMessage;
+  void Function(dynamic msg)? _onMessage;
+  final List<dynamic> _early = [];   // messages that came before the app's widgets were there to take them
   void Function()? onClosed;
   bool _closed = false;
+  List? refused;               // ['x', reason, ...]: the computer said why it closes the connection
   int received = 0;            // messages so far
   bool remote = false;         // Mobix Preview over Wi-Fi: this phone can't read the computer's files
 
   Connection(this.host, this.port);
 
-  Future<void> open() async {
-    _socket = await Socket.connect(host, port, timeout: const Duration(seconds: 5));
+  bool get closed => _closed;
+
+  /// Who takes the messages. A fast Python answers before Flutter has built its first frame: those
+  /// messages are kept and handed over here, or the first screen would be lost and the app stay blank.
+  set onMessage(void Function(dynamic msg)? take) {
+    _onMessage = take;
+    if (take == null) return;
+    final waiting = List<dynamic>.of(_early);
+    _early.clear();
+    waiting.forEach(take);
+  }
+
+  Future<void> open([Duration timeout = const Duration(seconds: 5)]) async {
+    _socket = await Socket.connect(host, port, timeout: timeout);
     _socket!.setOption(SocketOption.tcpNoDelay, true);
     _socket!.listen(_data, onDone: _gone, onError: (_) => _gone(), cancelOnError: true);
   }
@@ -73,7 +125,13 @@ class Connection {
   void _data(Uint8List chunk) {
     _frames.add(chunk, (body) {
       received++;
-      onMessage?.call(decode(body));
+      final msg = decode(body);
+      if (msg is List && msg.isNotEmpty && msg[0] == 'x') {
+        refused = msg;
+        return;
+      }
+      final take = _onMessage;
+      take == null ? _early.add(msg) : take(msg);
     });
   }
 
@@ -118,6 +176,7 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
       remoteAssets?.closed();
       widget.onClosed();
     };
+    if (widget.connection.closed) WidgetsBinding.instance.addPostFrameCallback((_) => widget.onClosed());
     remoteAssets = widget.connection.remote ? RemoteAssets(widget.connection.send) : null;
     store.addListener(_pageDefined);
   }

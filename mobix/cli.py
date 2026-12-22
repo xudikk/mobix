@@ -79,17 +79,11 @@ def cmd_startapp(args: argparse.Namespace) -> int:
 
 
 def lan_ip() -> str:
-    """This computer's address on the Wi-Fi (no packet is sent)."""
-    import socket
+    """This computer's address on the Wi-Fi."""
+    from ._net import addresses
 
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("10.255.255.255", 1))
-        return s.getsockname()[0]
-    except OSError:
-        return "127.0.0.1"
-    finally:
-        s.close()
+    found = addresses()
+    return found[0].ip if found else "127.0.0.1"
 
 
 def print_phone_help(url: str) -> None:
@@ -116,11 +110,18 @@ def cmd_runserver(args: argparse.Namespace) -> int:
         os.environ["MOBIX_DEVICE"] = "none"
     elif args.device:
         os.environ["MOBIX_DEVICE"] = args.device
-    phone = args.phone or args.lan
+    phone = args.phone or args.lan or args.usb
     if phone:
+        from ._net import free_port
+
+        host = "127.0.0.1" if args.usb and not (args.phone or args.lan) else "0.0.0.0"   # the cable needs no Wi-Fi
+        wanted = args.port or 8550
+        port = free_port(wanted, host)
+        if port != wanted:
+            print(f"  Port {wanted} is in use (another runserver?), using {port}.")
         os.environ["MOBIX_VIEW"] = "phone"
-        os.environ["MOBIX_HOST"] = "0.0.0.0"
-        os.environ["MOBIX_PORT"] = str(args.port or 8550)
+        os.environ["MOBIX_HOST"] = host
+        os.environ["MOBIX_PORT"] = str(port)
         os.environ["MOBIX_WINDOW"] = "0" if args.no_window else "1"
     elif args.web:
         os.environ["MOBIX_VIEW"] = "web"
@@ -142,26 +143,26 @@ def cmd_runserver(args: argparse.Namespace) -> int:
 
     print(BANNER.format(version=__version__))
     where = ("the browser" if args.web and not phone else
-             "your phone over Wi-Fi" + ("" if args.no_window else " and a phone-shaped window") if phone else
+             ("your phone on the USB cable" if args.usb else "your phone over Wi-Fi") + ("" if args.no_window else " and a phone-shaped window") if phone else
              "a phone-shaped window")
     print(f"  Running {settings.APP_NAME} from {project} in {where}. Ctrl+C to stop.")
     if phone:
         from . import _ft
         if _ft.RENDERER == "native":
-            from .render.server import new_token
-            token = os.environ.setdefault("MOBIX_TOKEN", new_token())
-            address = f"{lan_ip()}:{os.environ['MOBIX_PORT']}/{token}"
-            print(f"\n  \033[1m📱 On your phone\033[0m (same Wi-Fi as this computer) scan this with the camera, or open "
-                  f"Mobix Preview and enter:\n     \033[1;36m{address}\033[0m")
-            print(f"     No Mobix Preview yet? Install it once: {PREVIEW_APK.format(version=__version__)}")
-            try:
-                import segno
+            from . import phone as phones
+            from .render.server import project_token
 
-                segno.make(f"mobix://{address}", error="l").terminal(compact=True, border=2)
-            except Exception:
-                pass
-            print("     Every save reloads the phone too. The code after the / is this run's pairing code:"
-                  " without it nobody else on the Wi-Fi can open your app.\n")
+            port = int(os.environ["MOBIX_PORT"])
+            token = os.environ.get("MOBIX_TOKEN") or project_token(project, new=args.new_code)
+            os.environ["MOBIX_TOKEN"] = token
+            if args.usb:
+                os.environ["MOBIX_USB"] = "1"
+                phones.start_usb(port, token)
+            if args.phone or args.lan:
+                if os.name == "nt":
+                    from ._net import firewall_status
+                    os.environ["MOBIX_FIREWALL"] = phones.check_firewall(port, firewall_status(port))
+                os.environ["MOBIX_PHONE_ADDRESS"] = phones.print_address(port, token)
         else:
             print_phone_help(f"http://{lan_ip()}:{os.environ['MOBIX_PORT']}")
     if not args.no_admin and "mobix.auth" in settings.INSTALLED_APPS and "mobix.admin" in settings.INSTALLED_APPS:
@@ -423,8 +424,11 @@ def make_parser() -> argparse.ArgumentParser:
     s.add_argument("--web", action="store_true", help="show in the browser instead of a window")
     s.add_argument("--phone", action="store_true",
                    help="also run it on your phone over Wi-Fi (prints a QR code to scan)")
+    s.add_argument("--usb", action="store_true",
+                   help="also run it on the phone on the USB cable: no Wi-Fi, no firewall, opens by itself")
+    s.add_argument("--new-code", action="store_true", help="with --phone: a new pairing code for this project")
     s.add_argument("--lan", action="store_true", help=argparse.SUPPRESS)  # old name of --phone
-    s.add_argument("--no-window", action="store_true", help="with --phone: phones only, no window here")
+    s.add_argument("--no-window", action="store_true", help="with --phone or --usb: phones only, no window here")
     s.add_argument("--no-admin", action="store_true", help="don't start the browser admin")
     s.add_argument("--admin-port", type=int, default=0, help="admin port (default: ADMIN_PORT, 8000, like Django)")
     s.add_argument("--port", type=int, default=0)

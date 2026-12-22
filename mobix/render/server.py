@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .page import Page, Session
-from .wire import decode
+from .wire import decode, frame
 
 log = logging.getLogger("mobix.render")
 
@@ -52,6 +52,30 @@ def token_ok(expected: str | None, hello: dict) -> bool:
     for a, b in zip(given, expected):
         diff |= ord(a) ^ ord(b)
     return diff == 0
+
+
+def project_token(project: str | os.PathLike, new: bool = False) -> str:
+    """The pairing code of a project, kept on this computer: the phone finds the app again after
+    `runserver` is stopped and started, without scanning the QR code each time."""
+    import hashlib
+
+    name = hashlib.sha256(os.path.normcase(os.path.abspath(project)).encode()).hexdigest()[:20]
+    f = Path.home() / ".mobix" / "pairing" / name
+    try:
+        if not new:
+            code = f.read_text().strip()
+            if len(code) == 10 and all(c in _CODE for c in code):
+                return code
+    except OSError:
+        pass
+    code = new_token()
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(code)
+        f.chmod(0o600)
+    except OSError:
+        pass
+    return code
 
 
 def client_path() -> Path | None:
@@ -104,34 +128,33 @@ def ensure_client(quiet: bool = False) -> Path | None:
     asset = _asset()
     if asset is None or os.environ.get("MOBIX_NO_DOWNLOAD") == "1":
         return None
-    import io
     import tarfile
-    import urllib.request
     import zipfile
 
     from .. import __version__
+    from .._download import fetch_archive, replace, rmtree
 
     dest = Path.home() / ".mobix" / "client" / __version__
+    tmp = dest.with_name(f".{__version__}-download")
     url = f"{RELEASES}/v{__version__}/{asset}"
     if not quiet:
         print(f"  Downloading the Mobix preview window ({asset}), once...", flush=True)
     try:
-        from .._tls import context
-
-        ctx = context()
-        with urllib.request.urlopen(url, timeout=60, context=ctx) as res:
-            data = res.read()
-        dest.mkdir(parents=True, exist_ok=True)
+        rmtree(tmp)
+        archive = fetch_archive(url, tmp / asset, "The preview window", quiet=quiet)
+        out = tmp / "client"         # moved into place when complete: never half a client
         if asset.endswith(".tar.gz"):
-            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
-                tar.extractall(dest, filter="data")
+            with tarfile.open(archive, mode="r:gz") as tar:
+                tar.extractall(out, filter="data")
         else:
-            with zipfile.ZipFile(io.BytesIO(data)) as z:
-                z.extractall(dest)
-        for exe in (dest / "mobix_client", dest / "mobix_client.app" / "Contents" / "MacOS" / "mobix_client"):
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(out)
+        for exe in (out / "mobix_client", out / "mobix_client.app" / "Contents" / "MacOS" / "mobix_client"):
             if exe.exists():
                 exe.chmod(0o755)
-    except Exception as exc:  # offline, or this version has no client yet: Flet draws the app instead
+        replace(out, dest)
+        rmtree(tmp)
+    except Exception as exc:  # offline, or this version has no client yet
         if not quiet:
             print(f"  (download failed: {exc})", flush=True)
         return None
@@ -144,9 +167,65 @@ def _mark(what: str) -> None:
         print(f"mobix: {what}", flush=True)
 
 
+PHONE_PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{title}</title>
+<style>:root{{color-scheme:light dark}}body{{font:17px/1.5 system-ui,sans-serif;max-width:26rem;margin:0 auto;padding:2rem 1.25rem}}
+a.b{{display:block;text-align:center;padding:.95rem;border-radius:.9rem;text-decoration:none;font-weight:600;margin:.75rem 0;
+background:#4f46e5;color:#fff}}a.s{{background:none;color:inherit;border:1px solid #8888}}small{{opacity:.75}}</style>
+<h1>{title}</h1>{body}</html>"""
+
+
+def phone_page(path: str, host: str, token: str | None, version: str) -> tuple[int, str]:
+    """What the phone's browser shows at the address in the QR code: the way into Mobix Preview.
+
+    Any camera app opens an http:// link, while many ignore mobix://. That this page loads at all
+    also proves that the Wi-Fi, the address and the firewall are fine.
+    """
+    import html
+    import re
+
+    if not re.fullmatch(r"[\w.\-]{1,253}(:\d{1,5})?", host):
+        return 400, PHONE_PAGE.format(title="Mobix", body="<p>Bad request.</p>")
+    code = path.split("?")[0].strip("/")
+    if not token_ok(token, {"token": code}):
+        return 403, PHONE_PAGE.format(title="Mobix is here", body="<p>The computer answers, but the code after the / is "
+                                      "missing or old. Scan the QR code in the terminal again.</p>")
+    target = html.escape(f"{host}/{code}", quote=True)
+    apk = html.escape(f"{RELEASES}/v{version}/mobix-preview.apk", quote=True)
+    return 200, PHONE_PAGE.format(title="Your phone reached the computer", body=(
+        f'<a class="b" href="intent://{target}#Intent;scheme=mobix;package=dev.mobix.preview;end">Open the app</a>'
+        f'<a class="b s" href="{apk}">Install Mobix Preview (once)</a>'
+        "<p><small>If nothing opens, install Mobix Preview first. If Android says that the app was not installed, "
+        "remove the old Mobix Preview from the phone and install it again.</small></p>"
+        f"<p><small>Or type this address in Mobix Preview:<br><b>{target}</b></small></p>"))
+
+
+async def _answer_http(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, first: bytes,
+                       token: str | None) -> None:
+    from .. import __version__
+
+    try:
+        head = first + await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), HELLO_TIMEOUT)
+    except (asyncio.TimeoutError, asyncio.LimitOverrunError):
+        return
+    lines = head.decode("latin-1").split("\r\n")
+    path = (lines[0].split(" ") + ["/", ""])[1]
+    host = next((line.split(":", 1)[1].strip() for line in lines[1:] if line.lower().startswith("host:")), "")
+    if path.startswith("/favicon"):
+        status, page = 404, ""
+    else:
+        status, page = phone_page(path, host, token, __version__)
+    body = page.encode()
+    writer.write(f"HTTP/1.1 {status} {'OK' if status == 200 else 'No'}\r\nContent-Type: text/html; charset=utf-8\r\n"
+                 f"Content-Length: {len(body)}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"
+                 "Connection: close\r\n\r\n".encode() + (b"" if first.startswith(b"HEAD") else body))
+    await writer.drain()
+
+
 async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: str,
                  launch: bool, ready: Callable[[int], None] | None, stay: bool = False,
-                 token: str | None = None, prepare: Callable[[], Any] | None = None) -> None:
+                 token: str | None = None, prepare: Callable[[], Any] | None = None,
+                 watch_phones: Callable[[str, str, str], None] | None = None) -> None:
     loop = asyncio.get_running_loop()
     done = loop.create_future()
     clients: list[asyncio.Task] = []
@@ -164,28 +243,47 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
             else:
                 loop.call_soon_threadsafe(_write_open, writer, data)
 
-        async def read_msg() -> Any:
-            head = await reader.readexactly(4)
+        async def read_msg(head: bytes | None = None) -> Any:
+            head = head or await reader.readexactly(4)
             (n,) = struct.unpack(">I", head)
             if n > MAX_MESSAGE:
                 raise ConnectionError(f"message of {n} bytes refused")
             return decode(await reader.readexactly(n))
 
         session: Session | None = None
+        peer = writer.get_extra_info("peername")
+        address = peer[0] if peer else "?"
+        phone = False
         try:
             try:
-                hello = await asyncio.wait_for(read_msg(), HELLO_TIMEOUT)
+                first = await asyncio.wait_for(reader.readexactly(4), HELLO_TIMEOUT)
+                if stay and first in (b"GET ", b"HEAD"):       # a browser: the address from the QR code
+                    if watch_phones:
+                        watch_phones("browser", address, "")
+                    await _answer_http(reader, writer, first, token)
+                    return
+                hello = await asyncio.wait_for(read_msg(first), HELLO_TIMEOUT)
             except (asyncio.TimeoutError, ValueError, IndexError, UnicodeDecodeError, struct.error):
                 return
             if not (isinstance(hello, list) and hello and hello[0] == "hello"):
                 return
             info = hello[1] if len(hello) > 1 and isinstance(hello[1], dict) else {}
             if not token_ok(token, info):
-                peer = writer.get_extra_info("peername")
                 log.debug("Refused a client without the right token from %s", peer)
-                print(f"  ! Refused a connection from {peer[0] if peer else '?'}: wrong or missing pairing code.",
-                      flush=True)
+                print(f"  ! Refused a connection from {address}: wrong or missing pairing code.", flush=True)
+                writer.write(frame(["x", "code"]))      # Mobix Preview says so on the phone
+                await writer.drain()
                 return
+            if info.get("protocol", PROTOCOL) != PROTOCOL:
+                from .. import __version__
+                print(f"  ! {address} has a Mobix Preview that doesn't fit Mobix {__version__}: install the one of "
+                      "this version.", flush=True)
+                writer.write(frame(["x", "version", __version__]))
+                await writer.drain()
+                return
+            phone = bool(info.get("remote"))
+            if phone and watch_phones:
+                watch_phones("connected", address, str(info.get("device") or info.get("platform") or ""))
             session = Session(send, loop, info)
             session.page.assets_dir = os.path.abspath(assets_dir)
             try:
@@ -203,6 +301,8 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
         finally:
             if session is not None:
                 session.close()
+                if phone and watch_phones:
+                    watch_phones("left", address, "")
             try:
                 writer.close()
             except Exception:
@@ -232,6 +332,8 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
             if not stay and not done.done():
                 done.set_result(None)
         clients.append(asyncio.create_task(watch()))
+    if watch_phones:
+        watch_phones("listening", "", "")
     if prepare is not None:
         # The client is still starting (a phone needs about a second for Flutter): load the
         # project meanwhile, so its connection gets the first screen sooner.
@@ -258,7 +360,8 @@ def _write_open(writer: asyncio.StreamWriter, data: bytes) -> None:
 
 def run(main: Callable[[Page], Any], view: Any = None, port: int = 0, host: str | None = None,
         assets_dir: str = "assets", ready: Callable[[int], None] | None = None, phones: bool = False,
-        prepare: Callable[[], Any] | None = None, **_: Any) -> None:
+        prepare: Callable[[], Any] | None = None, watch_phones: Callable[[str, str, str], None] | None = None,
+        **_: Any) -> None:
     """Start the app: listen, open the client window and serve it until it closes.
 
     ``phones=True`` (``mobix runserver --phone``) also serves Mobix Preview on phones in the
@@ -271,7 +374,7 @@ def run(main: Callable[[Page], Any], view: Any = None, port: int = 0, host: str 
     token = os.environ.get("MOBIX_TOKEN") or new_token()
     try:
         asyncio.run(_serve(main, host or "127.0.0.1", port, assets_dir, launch, ready, stay=phones,
-                           token=token, prepare=prepare))
+                           token=token, prepare=prepare, watch_phones=watch_phones))
     except KeyboardInterrupt:
         pass
 
@@ -280,4 +383,4 @@ def available() -> bool:
     return client_path() is not None
 
 
-__all__ = ["run", "available", "client_path", "ensure_client", "new_token", "PROTOCOL"]
+__all__ = ["run", "available", "client_path", "ensure_client", "new_token", "project_token", "PROTOCOL"]

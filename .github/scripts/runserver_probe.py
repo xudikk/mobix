@@ -48,7 +48,7 @@ def talk(token):
 
 
 try:
-    assert talk(None) is None, "a client without the pairing code got the app"
+    assert talk(None) in (None, ["x", "code"]), "a client without the pairing code got the app"
     first = talk("probe-code")
     assert first and first[0] == "p", f"no first screen: {first!r}"
     texts = [d[2].get("value") for d in first[1] if d[1] == "text"]

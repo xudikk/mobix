@@ -54,6 +54,15 @@ jobs:
       - name: runserver serves the first screen (and refuses a client without the pairing code)
         run: cd "$RUNNER_TEMP/smoke/smokeshop" && "$PY" "$GITHUB_WORKSPACE/.github/scripts/runserver_probe.py" .
 
+      - name: Downloads and phone tests on this system
+        run: |
+          "$PY" -m pip install pytest pytest-asyncio
+          mkdir "$RUNNER_TEMP/t" && cp tests/__init__.py tests/conftest.py tests/test_download.py tests/test_phone.py "$RUNNER_TEMP/t/"
+          cd "$RUNNER_TEMP/t" && "$PY" -m pytest -q -p no:cacheprovider .
+      - name: Addresses and firewall (Windows)
+        if: runner.os == 'Windows'
+        run: cd "$RUNNER_TEMP" && "$PY" "$GITHUB_WORKSPACE/.github/scripts/windows_net.py"
+
   bridge:
     # libmobixpy.so (the C bridge to Python) built once with the NDK: users' builds then need no NDK.
     runs-on: ubuntu-latest

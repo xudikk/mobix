@@ -145,8 +145,8 @@ def _with_server(check, token="right-code"):
 
 def test_a_client_without_the_pairing_code_gets_nothing():
     async def check(port, started):
-        assert await _hello(port, {"platform": "android"}) is None
-        assert await _hello(port, {"token": "wrong"}) is None
+        assert await _hello(port, {"platform": "android"}) == ["x", "code"]
+        assert await _hello(port, {"token": "wrong"}) == ["x", "code"]
         assert started == []                       # the app never ran for them
         first = await _hello(port, {"token": "right-code"})
         assert first[0] == "p" and len(started) == 1
