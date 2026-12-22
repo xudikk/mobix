@@ -13,13 +13,15 @@ from __future__ import annotations
 import os
 import platform
 import shutil
-import ssl
 import subprocess
 import sys
 import tarfile
-import urllib.request
+import time
 import zipfile
 from pathlib import Path
+from typing import Callable
+
+from ._download import fetch_archive, replace, rmtree
 
 FLUTTER_VERSION = "3.47.9"   # 3.50 draws big gradients with a hard edge; keep 3.47 until that is fixed
 CMDLINE_TOOLS = "13114758"
@@ -39,28 +41,9 @@ def _arm() -> bool:
     return platform.machine().lower() in ("arm64", "aarch64")
 
 
-def _ctx() -> ssl.SSLContext:
-    from ._tls import context
-
-    return context()
-
-
 def _download(url: str, dest: Path, label: str) -> Path:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_name(dest.name + ".part")
-    print(f"  Downloading {label} (once) …")
-    with urllib.request.urlopen(url, context=_ctx(), timeout=60) as r, open(part, "wb") as f:
-        total = int(r.headers.get("Content-Length") or 0)
-        done = 0
-        while chunk := r.read(1 << 20):
-            f.write(chunk)
-            done += len(chunk)
-            if total and sys.stdout.isatty():
-                print(f"\r    {done * 100 // total:3d}%  {done >> 20} / {total >> 20} MB", end="", flush=True)
-    if total and sys.stdout.isatty():
-        print()
-    part.replace(dest)
-    return dest
+    print(f"  Downloading {label} (once) …", flush=True)
+    return fetch_archive(url, dest, label)
 
 
 def _unpack(archive: Path, into: Path) -> None:
@@ -119,19 +102,22 @@ def install_flutter() -> Path:
     if git and os.environ.get("MOBIX_FLUTTER_ARCHIVE") != "1":
         home = flutter_home()
         tmp = home.parent / f".{FLUTTER_VERSION}-clone"
-        shutil.rmtree(tmp, ignore_errors=True)
+        rmtree(tmp)
         tmp.parent.mkdir(parents=True, exist_ok=True)
         print(f"  Downloading Flutter {FLUTTER_VERSION} (about 35 MB, then the Dart SDK about 220 MB) (once) …",
               flush=True)
-        r = subprocess.run([git, "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1",
-                            "--branch", FLUTTER_VERSION, "https://github.com/flutter/flutter.git", str(tmp)])
-        if r.returncode == 0:
-            # a branch named "stable", so Flutter reports its channel instead of "[user-branch]"
-            subprocess.run([git, "-C", str(tmp), "switch", "--quiet", "-c", "stable"], check=False)
-            shutil.rmtree(home, ignore_errors=True)
-            tmp.replace(home)
-            return find_flutter() or home / "bin" / ("flutter.bat" if _os() == "windows" else "flutter")
-        shutil.rmtree(tmp, ignore_errors=True)
+        clone = [git, "-c", "advice.detachedHead=false", "-c", "core.longpaths=true", "clone", "--quiet", "--depth", "1",
+                 "--branch", FLUTTER_VERSION, "https://github.com/flutter/flutter.git", str(tmp)]
+        for attempt in range(1, 4):
+            if subprocess.run(clone).returncode == 0:
+                # a branch named "stable", so Flutter reports its channel instead of "[user-branch]"
+                subprocess.run([git, "-C", str(tmp), "switch", "--quiet", "-c", "stable"], check=False)
+                replace(tmp, home)
+                return find_flutter() or home / "bin" / ("flutter.bat" if _os() == "windows" else "flutter")
+            rmtree(tmp)
+            if attempt < 3:
+                print(f"  ! Downloading Flutter failed, trying again ({attempt + 1} of 3) …", flush=True)
+                time.sleep(3 * attempt)
         print("  git clone failed, downloading Flutter's release archive instead.")
     return _install_flutter_archive()
 
@@ -143,31 +129,52 @@ def _install_flutter_archive() -> Path:
             "mac": f"macos/flutter_macos_{'arm64_' if _arm() else ''}{FLUTTER_VERSION}-stable.zip"}[_os()]
     home = flutter_home()
     tmp = home.parent / f".{FLUTTER_VERSION}-download"
-    shutil.rmtree(tmp, ignore_errors=True)
+    rmtree(tmp)
     archive = _download(f"{base}/{name}", tmp / Path(name).name, f"Flutter {FLUTTER_VERSION} (about 1.9 GB)")
     _unpack(archive, tmp)
-    shutil.rmtree(home, ignore_errors=True)
-    (tmp / "flutter").replace(home)
+    replace(tmp / "flutter", home)
     shutil.rmtree(tmp, ignore_errors=True)
     return find_flutter() or home / "bin" / "flutter"
 
 
 # --------------------------------------------------------------------- Java
 
+MIN_JAVA, MAX_JAVA = 17, 26      # what Gradle and the Android plugin of Mobix's client run on
+
+
+def java_version(root: Path) -> int | None:
+    """The major version of a JDK folder, from its ``release`` file (None: not known)."""
+    try:
+        text = (root / "release").read_text(encoding="utf-8", errors="ignore")
+        numbers = text.split('JAVA_VERSION="', 1)[1].split('"', 1)[0].split(".")
+        return int(numbers[1] if numbers[0] == "1" else numbers[0].split("+")[0].split("-")[0])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def _usable_jdk(root: Path) -> bool:
+    exe = "java.exe" if _os() == "windows" else "java"
+    if not (root / "bin" / exe).exists():
+        return False
+    version = java_version(root)
+    return version is None or MIN_JAVA <= version <= MAX_JAVA
+
+
 def find_jdk() -> Path | None:
-    for c in (os.environ.get("JAVA_HOME"),):
-        if c and (Path(c) / "bin").exists():
-            return Path(c)
+    """JAVA_HOME if it is new enough for Gradle, then Mobix's own copy, then Android Studio's."""
+    env = os.environ.get("JAVA_HOME")
+    if env and _usable_jdk(Path(env)):
+        return Path(env)
     home = Path.home() / "java"
     if home.exists():
-        for d in sorted(home.iterdir(), reverse=True):
+        for d in sorted((d for d in home.iterdir() if not d.name.startswith(".")), reverse=True):
             for root in (d, d / "Contents" / "Home"):
-                if (root / "bin" / ("java.exe" if _os() == "windows" else "java")).exists():
+                if _usable_jdk(root):
                     return root
     studio = {"mac": [Path("/Applications/Android Studio.app/Contents/jbr/Contents/Home")],
               "windows": [Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Android" / "Android Studio" / "jbr"],
               "linux": [Path.home() / "android-studio" / "jbr", Path("/opt/android-studio/jbr")]}[_os()]
-    return next((s for s in studio if (s / "bin").exists()), None)
+    return next((s for s in studio if _usable_jdk(s)), None)
 
 
 def install_jdk() -> Path:
@@ -175,8 +182,13 @@ def install_jdk() -> Path:
     url = f"https://api.adoptium.net/v3/binary/latest/17/ga/{_os()}/{arch}/jdk/hotspot/normal/eclipse"
     home = Path.home() / "java"
     ext = ".zip" if _os() == "windows" else ".tar.gz"
-    archive = _download(url, home / f"jdk17{ext}", "Java 17 (about 200 MB)")
-    _unpack(archive, home)
+    tmp = home / ".download"     # unpacked here first: a half-unpacked Java must not be found next time
+    rmtree(tmp)
+    archive = _download(url, tmp / f"jdk17{ext}", "Java 17 (about 200 MB)")
+    _unpack(archive, tmp)
+    for d in [d for d in tmp.iterdir() if d.is_dir()]:
+        replace(d, home / d.name)
+    shutil.rmtree(tmp, ignore_errors=True)
     found = find_jdk()
     if not found:
         raise ToolchainError(f"Java was downloaded to {home} but no bin/java was found there.")
@@ -205,41 +217,62 @@ def _sdkmanager(sdk: Path) -> Path:
     raise ToolchainError(f"No sdkmanager in {sdk / 'cmdline-tools'}")
 
 
-def install_sdk(jdk: Path) -> Path:
-    sdk = Path.home() / "Android" / "sdk"
+def install_sdk(sdk: Path | None = None) -> Path:
+    """Android's command-line tools (sdkmanager), into a new SDK folder or into the one you have."""
+    sdk = sdk or Path.home() / "Android" / "sdk"
     os_name = {"windows": "win", "mac": "mac", "linux": "linux"}[_os()]
     url = f"https://dl.google.com/android/repository/commandlinetools-{os_name}-{CMDLINE_TOOLS}_latest.zip"
     tmp = sdk / ".cmdline-tools-download"
-    shutil.rmtree(tmp, ignore_errors=True)
+    rmtree(tmp)
     _unpack(_download(url, tmp / "tools.zip", "Android command-line tools (about 150 MB)"), tmp)
     dest = sdk / "cmdline-tools" / "latest"
-    shutil.rmtree(dest, ignore_errors=True)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    (tmp / "cmdline-tools").replace(dest)
+    replace(tmp / "cmdline-tools", dest)
     shutil.rmtree(tmp, ignore_errors=True)
     return sdk
+
+
+LICENSES = "android-sdk-license"
+
+
+def _run_sdkmanager(manager: Path, sdk: Path, packages: list[str], env: dict[str, str], attempts: int = 3) -> bool:
+    quiet = subprocess.DEVNULL if not sys.stdout.isatty() else None
+    for attempt in range(1, attempts + 1):
+        if subprocess.run([str(manager), f"--sdk_root={sdk}", *packages], env=env, stdout=quiet).returncode == 0:
+            return True
+        if attempt < attempts:
+            print(f"  ! sdkmanager failed, trying again ({attempt + 1} of {attempts}) …", flush=True)
+            time.sleep(3 * attempt)
+    return False
 
 
 def ensure_sdk_packages(sdk: Path, jdk: Path) -> None:
     """Platform tools, the Android platform and build tools. Android's licenses are yours to accept:
     sdkmanager shows them in this terminal the first time."""
-    if (sdk / "platforms" / "android-36").exists() and (sdk / "build-tools" / "36.0.0").exists():
+    if ((sdk / "platforms" / "android-36").exists() and (sdk / "build-tools" / "36.0.0").exists()
+            and (sdk / "licenses" / LICENSES).exists()):
         return
     env = tool_env(sdk, jdk)
     try:
-        manager = str(_sdkmanager(sdk))
-    except ToolchainError:
-        return  # an SDK without sdkmanager: Gradle fetches what it needs itself
-    if not (sdk / "licenses" / "android-sdk-license").exists():
+        manager = _sdkmanager(sdk)
+    except ToolchainError:   # an SDK from Android Studio or a game engine, without the command-line tools
+        install_sdk(sdk)
+        manager = _sdkmanager(sdk)
+    if not (sdk / "licenses" / LICENSES).exists():
         if not sys.stdin.isatty():
             raise ToolchainError("Android's SDK licenses have not been accepted on this computer. "
                                  f"Run this once and answer the questions:\n    {manager} --licenses")
-        print("  Android's SDK licenses come next: read them and answer y to accept (asked once).")
-        subprocess.run([manager, f"--sdk_root={sdk}", "--licenses"], env=env, check=False)
-    print("  Installing Android platform and build tools (once) …")
-    r = subprocess.run([manager, f"--sdk_root={sdk}", *SDK_PACKAGES], env=env)
-    if r.returncode != 0:
-        raise ToolchainError("sdkmanager could not install the Android packages (see above).")
+        print("  Android's SDK licenses come next: read them and answer y to accept (asked once).", flush=True)
+        subprocess.run([str(manager), f"--sdk_root={sdk}", "--licenses"], env=env, check=False)
+        if not (sdk / "licenses" / LICENSES).exists():
+            raise ToolchainError("Android's SDK license was not accepted, and Android's tools can't be installed "
+                                 "without it. Run the build again and answer y to each question if you agree.")
+    if (sdk / "platforms" / "android-36").exists() and (sdk / "build-tools" / "36.0.0").exists():
+        return
+    print("  Installing Android platform and build tools (once) …", flush=True)
+    if not _run_sdkmanager(manager, sdk, SDK_PACKAGES, env):
+        raise ToolchainError("sdkmanager could not install the Android packages. Check the internet connection and "
+                             f"run the build again, or run: {manager} " + " ".join(f'"{p}"' for p in SDK_PACKAGES))
 
 
 def ensure_ndk(sdk: Path, jdk: Path, attempts: int = 3) -> None:
@@ -258,7 +291,7 @@ def ensure_ndk(sdk: Path, jdk: Path, attempts: int = 3) -> None:
         return  # no sdkmanager: Gradle fetches it itself
     env = tool_env(sdk, jdk)
     for attempt in range(1, attempts + 1):
-        shutil.rmtree(ndk, ignore_errors=True)
+        rmtree(ndk)
         print(f"  Installing the Android NDK {NDK_VERSION} (once, several hundred MB)"
               + (f", try {attempt} of {attempts}" if attempt > 1 else "") + " …", flush=True)
         r = subprocess.run([manager, f"--sdk_root={sdk}", f"ndk;{NDK_VERSION}"], env=env,
@@ -281,14 +314,56 @@ def tool_env(sdk: Path | None, jdk: Path | None) -> dict[str, str]:
     return env
 
 
-def ensure() -> tuple[str, dict[str, str]]:
-    """Flutter's command and the environment to run it in; downloads what is missing (once)."""
+def warm_flutter(flutter: Path, env: dict[str, str]) -> None:
+    """Flutter downloads its Dart SDK and Android engine files on its first run. Done here, where a
+    broken download is tried again, instead of in the middle of the build."""
+    root = flutter.resolve().parent.parent
+    stamp = root / "bin" / "cache" / ".mobix-android"
+    if stamp.exists():
+        return
+    last = ""
+    for attempt in range(1, 4):
+        r = subprocess.run([str(flutter), "precache", "--android", "--no-ios", "--no-web", "--no-linux", "--no-windows",
+                            "--no-macos", "--no-fuchsia"], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace")
+        if r.returncode == 0:
+            stamp.parent.mkdir(parents=True, exist_ok=True)
+            stamp.write_text(FLUTTER_VERSION)
+            return
+        last = (r.stderr or r.stdout)[-800:]
+        if attempt < 3:
+            print(f"  ! Flutter's first download failed, trying again ({attempt + 1} of 3) …", flush=True)
+            time.sleep(3 * attempt)
+    raise ToolchainError(f"Flutter could not download its own files (tried 3 times):\n{last}")
+
+
+def ensure(ndk: bool = True, meanwhile: list[Callable[[], object]] | None = None) -> tuple[str, dict[str, str]]:
+    """Flutter's command and the environment to run it in; downloads what is missing (once).
+
+    Flutter and the ``meanwhile`` jobs (Python for Android) download side by side with Java and the
+    Android SDK, so the first build waits for the slowest of them, not for their sum.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    base = dict(os.environ)
+    base.setdefault("FLUTTER_SUPPRESS_ANALYTICS", "true")
+
+    def get_flutter() -> Path:
+        path = find_flutter() or install_flutter()
+        warm_flutter(path, base)
+        return path
+
     try:
-        flutter = find_flutter() or install_flutter()
-        jdk = find_jdk() or install_jdk()
-        sdk = find_sdk() or install_sdk(jdk)
-        ensure_sdk_packages(sdk, jdk)
-        ensure_ndk(sdk, jdk)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            jobs = [pool.submit(get_flutter), *(pool.submit(job) for job in meanwhile or [])]
+            jdk = find_jdk() or install_jdk()
+            sdk = find_sdk() or install_sdk()
+            ensure_sdk_packages(sdk, jdk)
+            if ndk:
+                ensure_ndk(sdk, jdk)
+            flutter = jobs[0].result()
+            for job in jobs[1:]:
+                job.result()
     except OSError as e:  # network, disk
         raise ToolchainError(f"Setting up the Android tools failed: {e}") from e
     env = tool_env(sdk, jdk)

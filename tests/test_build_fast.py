@@ -81,7 +81,8 @@ def test_second_build_reuses_the_flutter_part(project, tmp_path, monkeypatch):
     env = _fake_tools(tmp_path)
     monkeypatch.setenv("ANDROID_USER_HOME", str(tmp_path))
     (tmp_path / "debug.keystore").write_bytes(b"k")
-    monkeypatch.setattr("mobix.toolchain.ensure", lambda: ("flutter-not-needed", env))
+    monkeypatch.setattr("mobix.toolchain.ensure", lambda **kw: ("flutter-not-needed", env))
+    monkeypatch.setattr(bn, "prebuilt_bridge", lambda abi: tmp_path)
     monkeypatch.setattr(bn, "install_packages", lambda work, deps: work.mkdir(parents=True, exist_ok=True))
     calls, real_run = [], bn.subprocess.run
     monkeypatch.setattr(bn.subprocess, "run", lambda cmd, **kw: (calls.append(cmd), real_run(cmd, **kw))[1])

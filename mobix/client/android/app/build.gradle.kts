@@ -31,7 +31,14 @@ android {
 
     // The C bridge to Python. `mobix build` usually puts a ready libmobixpy.so in jniLibs
     // (mobixPrebuiltBridge=true): then CMake is not needed and nothing is compiled here.
-    if (project.findProperty("mobixPrebuiltBridge") != "true") {
+    val noNdk = project.findProperty("mobixNoNdk") == "true"
+    if (noNdk) {
+        // Nothing here needs the Android NDK (more than 1 GB): the bridge is ready, and `mobix build`
+        // takes the debug symbols out of the .so files itself. Flutter asks for the NDK unless a CMake
+        // project is set, so one is named here and taken away again in finalizeDsl below.
+        packaging { jniLibs { keepDebugSymbols += "**/*.so" } }
+        externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
+    } else if (project.findProperty("mobixPrebuiltBridge") != "true") {
         externalNativeBuild {
             cmake {
                 path = file("src/main/cpp/CMakeLists.txt")
@@ -57,6 +64,12 @@ android {
         release {
             signingConfig = signingConfigs.getByName(if (keystore != null) "mobix" else "debug")
         }
+    }
+}
+
+if (project.findProperty("mobixNoNdk") == "true") {
+    androidComponents {
+        finalizeDsl { it.externalNativeBuild.cmake.path = null }
     }
 }
 

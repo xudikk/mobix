@@ -23,19 +23,18 @@ and the next `mobix build apk` swaps app.zip inside it and signs it again: secon
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import os
 import shutil
-import ssl
 import subprocess
 import sys
 import tarfile
-import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Any
 
+from ._download import DownloadError, fetch, fetch_archive, replace, rmtree
+from ._elf import strip as strip_symbols
 from .build import EXCLUDE, BuildError, _ignore
 from .conf import settings
 
@@ -56,12 +55,6 @@ def client_source() -> Path:
     raise BuildError("Mobix's Flutter client sources were not found (mobix/client/).")
 
 
-def _ctx() -> ssl.SSLContext:
-    from ._tls import context
-
-    return context()
-
-
 def android_python(abi: str) -> Path:
     """CPython's Android build for one CPU type, downloaded once to ~/.mobix/python-android."""
     triple = ABIS[abi][0]
@@ -71,13 +64,12 @@ def android_python(abi: str) -> Path:
     name = f"python-{PYTHON_VERSION}-{triple}-linux-android.tar.gz"
     url = f"https://www.python.org/ftp/python/{PYTHON_VERSION}/{name}"
     print(f"  Downloading Python {PYTHON_VERSION} for Android ({abi}), once…", flush=True)
-    with urllib.request.urlopen(url, timeout=300, context=_ctx()) as res:
-        data = res.read()
-    if dest.exists():
-        shutil.rmtree(dest)
+    archive = fetch_archive(url, dest.with_name(dest.name + ".tar.gz"), f"Python {PYTHON_VERSION} for Android ({abi})")
+    rmtree(dest)
     dest.mkdir(parents=True)
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+    with tarfile.open(archive) as tar:
         tar.extractall(dest, filter="data")
+    archive.unlink(missing_ok=True)
     (dest / ".done").write_text(url)
     return dest
 
@@ -212,17 +204,17 @@ def prebuilt_bridge(abi: str) -> Path | None:
     if os.environ.get("MOBIX_NO_DOWNLOAD") == "1":
         return None
     url = BRIDGE_URL.format(version=__version__, py=py, abi=abi)
+    part = dest.with_suffix(".download")
     try:
-        with urllib.request.urlopen(url, timeout=30, context=_ctx()) as res:
-            data = res.read()
-    except Exception:   # an unreleased Mobix, offline: Gradle builds the bridge itself
+        fetch(url, part, f"Mobix's Python bridge ({abi})", tries=4, timeout=30, quiet=True)
+    except DownloadError as e:
+        if "the server answered 4" in str(e):   # an unreleased Mobix: Gradle builds the bridge itself
+            return None
+        raise BuildError(str(e)) from e   # a bad connection: not a reason to download the 1 GB NDK instead
+    if part.read_bytes()[:4] != b"\x7fELF":
+        part.unlink(missing_ok=True)
         return None
-    if not data.startswith(b"\x7fELF"):
-        return None
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_suffix(".part")
-    part.write_bytes(data)
-    part.replace(dest)
+    replace(part, dest)
     return dest
 
 
@@ -247,7 +239,7 @@ def shell_parts(archs: list[str], universal: bool) -> dict[str, Any]:
     return {"mobix": __version__, "client": _tree_files(client_source()), "flutter": FLUTTER_VERSION,
             "python": PYTHON_VERSION, "stdlib_skip": sorted(STDLIB_SKIP), "archs": archs, "universal": universal,
             "id": settings.APP_ID, "name": settings.APP_NAME, "version": str(settings.VERSION),
-            "build": int(settings.BUILD_NUMBER), "format": 2}
+            "build": int(settings.BUILD_NUMBER), "format": 3}
 
 
 def shell_key(archs: list[str], universal: bool) -> str:
@@ -307,16 +299,19 @@ def debug_keystore(env: dict[str, str]) -> Path | None:
 SIGNATURE_FILES = (".SF", ".RSA", ".DSA", ".EC")
 
 
-def repack(shell: Path, app_zip: Path, out: Path, tools: tuple[Path, Path], env: dict[str, str],
+def repack(shell: Path, app_zip: Path | None, out: Path, tools: tuple[Path, Path], env: dict[str, str],
            signing: dict[str, str]) -> None:
     """``shell`` with assets/mobix/app.zip replaced, aligned and signed again, written to ``out``.
+
+    Debug symbols are taken out of the .so files on the way (Flutter's engine: 165 MB to 12 MB).
+    Without ``app_zip`` the app stays as it is: the first build comes here for the symbols alone.
 
     ``signing``: keystore and alias; the password is in env["MOBIX_SIGN_PASSWORD"].
     """
     zipalign, apksigner = tools
     tmp = out.with_name(out.name + ".unaligned")
     aligned = out.with_name(out.name + ".aligned")
-    new = app_zip.read_bytes()
+    new = app_zip.read_bytes() if app_zip else None
     with zipfile.ZipFile(shell) as zin, zipfile.ZipFile(tmp, "w") as zout:
         for info in zin.infolist():
             name = info.filename
@@ -325,7 +320,8 @@ def repack(shell: Path, app_zip: Path, out: Path, tools: tuple[Path, Path], env:
             item = zipfile.ZipInfo(name, date_time=info.date_time)
             item.compress_type = info.compress_type
             item.external_attr = info.external_attr
-            zout.writestr(item, new if name == "assets/mobix/app.zip" else zin.read(info))
+            data = new if new is not None and name == "assets/mobix/app.zip" else zin.read(info)
+            zout.writestr(item, strip_symbols(data) if name.startswith("lib/") and name.endswith(".so") else data)
     run = lambda cmd: subprocess.run([str(c) for c in cmd], env=env, capture_output=True, text=True)  # noqa: E731
     r = run([zipalign, "-P", "16", "-f", "4", tmp, aligned])
     if r.returncode != 0:   # build tools older than 35 have no -P (16 KB pages)
@@ -351,6 +347,82 @@ def _print_outputs(project: Path, files: list[Path], started: float) -> None:
     print(f"  Built in {minutes} min {seconds} s." if minutes else f"  Built in {seconds} s.")
 
 
+# What a build prints when the cause is the connection, or a file another program held for a moment:
+# running the same build again usually works, so Mobix does that itself.
+NETWORK = ("Could not GET", "Could not HEAD", "Could not download", "Could not resolve", "Too Many Requests",
+           "downloading artifacts from the network", "Connection reset", "Connection refused", "Connection timed out",
+           "Read timed out", "connect timed out", "timed out", "SocketException", "SocketTimeoutException",
+           "UnknownHostException", "SSLHandshakeException", "Remote host terminated the handshake", "Premature EOF",
+           "Premature end of Content-Length", "Failed host lookup", "Got socket error", "ClientException",
+           "Error reading Zip content", "zip END header not found", "Failed to download")
+LOCKED = ("being used by another process", "The process cannot access the file", "Unable to delete directory",
+          "AccessDeniedException", "Timeout waiting to lock", "Failed to create parent directory")
+MEMORY = ("insufficient memory for the Java Runtime", "Could not reserve enough space", "daemon disappeared unexpectedly",
+          "java.lang.OutOfMemoryError", "Unable to start the daemon process")
+
+
+def why_failed(output: str) -> str:
+    """'network', 'locked', 'memory', or '' when the build failed for a reason of its own."""
+    for kind, signs in (("memory", MEMORY), ("network", NETWORK), ("locked", LOCKED)):
+        if any(s in output for s in signs):
+            return kind
+    return ""
+
+
+def _run_logged(cmd: list[str], cwd: Path, env: dict[str, str], log: Path) -> tuple[int, str]:
+    """Run a command, showing its output as it comes and keeping it in ``log``."""
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT)
+    text = []
+    assert proc.stdout is not None
+    with open(log, "ab") as f:
+        for raw in proc.stdout:
+            f.write(raw)
+            line = raw.decode("utf-8", "replace")
+            text.append(line)
+            print("    " + line.rstrip(), flush=True)
+    return proc.wait(), "".join(text)
+
+
+def _drop_broken_gradle(output: str, env: dict[str, str]) -> None:
+    """A half-downloaded Gradle stays in the wrapper's folder and fails every build after it: remove it."""
+    if "zip END header not found" not in output and "GradleWrapperMain" not in output:
+        return
+    home = Path(env.get("GRADLE_USER_HOME") or Path.home() / ".gradle")
+    for d in (home / "wrapper" / "dists").glob("*/*"):
+        if not any(f.suffix == ".ok" for f in d.glob("*")):    # .ok: the wrapper unpacked this one completely
+            rmtree(d)
+
+
+def run_flutter(cmd: list[str], cwd: Path, env: dict[str, str], log: Path, tries: int = 3) -> None:
+    """``flutter build``, tried again by itself when the connection or a locked file broke it."""
+    import time
+
+    log.unlink(missing_ok=True)
+    env = dict(env)
+    for attempt in range(1, tries + 1):
+        code, output = _run_logged(cmd, cwd, env, log)
+        if code == 0:
+            return
+        kind = why_failed(output)
+        if not kind or attempt == tries:
+            break
+        _drop_broken_gradle(output, env)
+        if kind == "memory":     # Gradle asks for 4 GB; a computer with many programs open may not have it
+            env["GRADLE_OPTS"] = (env.get("GRADLE_OPTS", "") + " -Dorg.gradle.jvmargs=-Xmx1536m").strip()
+        what = {"network": "the connection broke while Gradle was downloading",
+                "locked": "another program (an antivirus, most often) held one of the files",
+                "memory": "there was not enough free memory, so Gradle gets less this time"}[kind]
+        print(f"\n  ! The build stopped: {what}.\n    Nothing is lost, continuing by itself "
+              f"({attempt + 1} of {tries}) …\n", flush=True)
+        time.sleep({"network": 8, "locked": 4, "memory": 2}[kind] * attempt)
+    hint = {"network": "The internet connection kept breaking. What was downloaded is kept: run the same command again.",
+            "locked": "A file stayed locked by another program. Close what uses the project's build folder and run it again.",
+            "memory": "Not enough free memory for Gradle. Close some programs and run it again."}.get(
+                kind, "'mobix doctor' checks your setup.")
+    raise BuildError(f"The Flutter build failed. {hint}\n    The whole output is in {log}")
+
+
 def build_native(project: Path, target: str = "apk", archs: list[str] | None = None,
                  clean: bool = False, sign: bool = True, universal: bool = False) -> list[Path]:
     """Build an APK (to install) or an AAB (for Google Play) with Mobix's own client."""
@@ -369,14 +441,18 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
         raise BuildError("Python's Android build exists for arm64-v8a and x86_64 only.")
     from .toolchain import ToolchainError, ensure
 
+    # The NDK (more than 1 GB) is needed only to compile the bridge, or to strip an AAB for Google Play.
+    bridges = {abi: prebuilt_bridge(abi) for abi in archs}
+    prebuilt = all(bridges.values())
+    need_ndk = target == "aab" or not prebuilt
     try:
-        flutter, tool_env = ensure()
+        flutter, tool_env = ensure(ndk=need_ndk, meanwhile=[lambda abi=abi: android_python(abi) for abi in archs])
     except ToolchainError as e:
         raise BuildError(str(e)) from e
     stage = project / "build" / "mobix-native"
     client = stage / "client"
-    if clean and stage.exists():
-        shutil.rmtree(stage)
+    if clean:
+        rmtree(stage)
     env = dict(tool_env)
     cfg = signing_config(project) if sign else None
     if cfg:
@@ -435,13 +511,10 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
     src = client_source()
     shutil.copytree(src, client, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("build", ".dart_tool", "jniLibs", "assets", "python"))
-    prebuilt = True
     for abi in archs:
         stage_python(client, abi)
-        bridge = prebuilt_bridge(abi)
-        if bridge is None:
-            prebuilt = False
-        else:
+        bridge = bridges[abi]
+        if bridge is not None:
             shutil.copy2(bridge, client / "android" / "app" / "src" / "main" / "jniLibs" / abi / "libmobixpy.so")
     if not prebuilt:   # Gradle compiles the bridge: the NDK and CMake are downloaded on the first build
         for abi in archs:
@@ -452,12 +525,12 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
            "--build-name", str(settings.VERSION), "--build-number", str(int(settings.BUILD_NUMBER)),
            "--android-project-arg", f"mobixAppId={settings.APP_ID}",
            "--android-project-arg", f"mobixAppName={settings.APP_NAME}",
-           "--android-project-arg", f"mobixPrebuiltBridge={'true' if prebuilt else 'false'}"]
+           "--android-project-arg", f"mobixPrebuiltBridge={'true' if prebuilt else 'false'}",
+           "--android-project-arg", f"mobixNoNdk={'false' if need_ndk or not (tools and signing) else 'true'}"]
     if target == "apk" and len(archs) > 1 and not universal:
         cmd.append("--split-per-abi")
     print(f"  Building {settings.APP_NAME} {settings.VERSION} ({target.upper()}, {', '.join(archs)}) …")
-    if subprocess.run(cmd, cwd=client, env=env).returncode != 0:
-        raise BuildError("The Flutter build failed (see the output above). 'mobix doctor' checks your setup.")
+    run_flutter(cmd, client, env, stage / "build.log")
     out = client / "build" / "app" / "outputs"
     files = sorted((out / ("flutter-apk" if target == "apk" else "bundle")).rglob(f"*-release.{target}"))
     if target == "apk" and len(files) > 1:   # with --split-per-abi Flutter also leaves a universal app-release.apk
@@ -472,7 +545,10 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
             abi = archs[0]
         suffix = f"-{abi}" if target == "apk" and abi else ""
         dest = dist / f"{name}-{settings.VERSION}{suffix}.{target}"
-        shutil.copy2(f, dest)
+        if target == "apk" and tools and signing:
+            repack(f, None, dest, tools, env, signing)
+        else:
+            shutil.copy2(f, dest)
         copied.append(dest)
     if target == "apk":   # keep the Flutter part for the next build
         if shells.exists():
