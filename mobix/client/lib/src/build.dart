@@ -211,7 +211,11 @@ Widget _build(BuildContext context, Node n) {
           Axis.vertical);
     case 'row':
       if (n.b('wrap')) {
-        return Wrap(spacing: n.d('spacing', 10)!, runSpacing: n.d('run_spacing', 10)!, children: childrenOf(n, 'controls'));
+        return Wrap(
+            alignment: WrapAlignment.values.byName(parseMainAxis(n['alignment']).name),
+            spacing: n.d('spacing', 10)!,
+            runSpacing: n.d('run_spacing', 10)!,
+            children: childrenOf(n, 'controls'));
       }
       return _scroll(
           n,

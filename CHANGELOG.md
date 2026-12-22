@@ -6,7 +6,7 @@
 
 - **Fix: what was typed into a field without `on_change` never reached Python.** `field.value` read in a button's handler, and every `forms.Form`, got the old text. The client reports each change now, with or without a handler.
 - **Fix: `page.pop_dialog()` and `dialog.open = False` did not close a dialog** (only a tap beside it did). A `BottomSheet` was drawn as a dialog; it slides up from the bottom now.
-- **Fix: `Radio`, `RadioGroup`, `Badge` and `NavigationDrawer`** were listed as supported but drew "can't draw yet". The app bar shows the menu button when a screen has a drawer. A `Dropdown` shows its `error_text`, and a `TextField` calls `on_click`.
+- **Fix: `Radio`, `RadioGroup`, `Badge` and `NavigationDrawer`** were listed as supported but drew "can't draw yet". The app bar shows the menu button when a screen has a drawer. A wrapped `Row` keeps its `alignment` (your own messages in the chat template stand on the right again). A `Dropdown` shows its `error_text`, and a `TextField` calls `on_click`.
 
 **Speed**
 

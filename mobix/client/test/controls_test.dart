@@ -104,6 +104,16 @@ void main() {
     expect(sent, [['e', 10, 'change', {'value': 'Milk'}]]);
   });
 
+  testWidgets('a wrapped row keeps its alignment', (t) async {
+    final store = Store((_) {})
+      ..applyPatch([
+        [10, 'row', {'wrap': true, 'alignment': 'end', 'controls': [Ref(11)]}],
+        [11, 'text', {'value': 'mine'}],
+      ], [], []);
+    await t.pumpWidget(MaterialApp(home: ListView(children: [NodeView(store.nodes[10]!)])));
+    expect(t.getTopRight(find.text('mine')).dx, 800);
+  });
+
   test('times', () {
     expect(parseTime('09:05:00'), const TimeOfDay(hour: 9, minute: 5));
     expect(parseTime('25:00'), isNull);

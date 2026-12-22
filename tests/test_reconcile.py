@@ -1,10 +1,14 @@
 """A refreshed screen sends only what changed, and keeps what is on the phone in its place."""
 
-from mobix import ui
+import pytest
+
+from mobix import _ft, ui
 from mobix.app import VIEW_PARTS, morph
 from mobix.render.page import Session
 from mobix.render.reconcile import reconcile
 from mobix.render.wire import Ref, decode
+
+pytestmark = pytest.mark.skipif(_ft.RENDERER != "native", reason="Mobix's own renderer")
 
 
 class Phone:
