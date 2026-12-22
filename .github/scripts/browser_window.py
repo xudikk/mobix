@@ -79,6 +79,9 @@ class Page:
     def shot(self, name):
         data = base64.b64decode(self("Page.captureScreenshot", format="png")["data"])
         (out / name).write_bytes(data)
+        if os.environ.get("SHOW") == "true":       # a small copy in the log, for a look without downloading
+            small = self("Page.captureScreenshot", format="jpeg", quality=45)["data"]
+            print(f"JPEG {name} {small}")
         return data
 
 
