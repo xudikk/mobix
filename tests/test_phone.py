@@ -8,7 +8,8 @@ import sys
 
 import pytest
 
-from mobix import _net, phone
+from mobix import _net
+from mobix import _phone as phone
 from mobix.render import server
 from mobix.render.controls import Text, View
 from mobix.render.wire import decode, frame

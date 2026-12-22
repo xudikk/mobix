@@ -547,7 +547,7 @@ def run(dev: bool | None = None) -> None:
                              "for --web, or use --phone with the Mobix Preview app.")
         watch = None
         if mode == "phone":
-            from .phone import watcher
+            from ._phone import watcher
             watch = watcher(port)
         ft.run(main, port=port, host=host, assets_dir=assets_dir, phones=mode == "phone",
                prepare=None if dev else prepare, watch_phones=watch)

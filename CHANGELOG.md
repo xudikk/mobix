@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.4
+
+- **Fix: the first `mobix build apk` could fail and the second one work.** A download that was cut off halfway counted as complete, so unpacking Java, the Android tools or Python for Android stopped the build (`BadZipFile`, `IncompleteRead`); the next run downloaded it again. Downloads now continue from where they stopped, up to 6 times, are checked for their full length, and a damaged archive is downloaded again. Folders that an antivirus holds for a moment on Windows (`WinError 5`) are waited for. When Gradle itself fails because of the connection, a locked file or too little memory, Mobix says so and runs it again by itself; the whole output is kept in `build/mobix-native/build.log`.
+- **No NDK for an APK any more.** Gradle needed the Android NDK (more than 1 GB unpacked) only to take the debug symbols out of Flutter's engine; Mobix does that itself in 0.1 s, with the same size (37.4 MB). Flutter and Python for Android now download side by side with Java and the Android SDK. First build on Windows CI: 363 s → 287 s. `mobix build aab` still uses the NDK.
+- An Android SDK without its command-line tools (from a game engine, for example) gets them; a Java too old for Gradle in `JAVA_HOME` is passed over; declining Android's license says so instead of failing later.
+- **`runserver --phone` works, or says why not.** The QR code is a normal web address now: many phone cameras do nothing with a `mobix://` code. It opens a page that leads into Mobix Preview (and to its download). The address printed is the Wi-Fi's, also on a computer with VirtualBox, WSL or a VPN. On Windows, Mobix checks the firewall and offers to open the port for your own network. The terminal says when a phone arrives, and what to check when none does.
+- **`runserver --usb`:** the phone on the cable, without Wi-Fi or firewall. Mobix Preview is installed and opened for you.
+- **Mobix Preview** connects by itself after a scan, comes back by itself when `runserver` starts again (the pairing code of a project stays the same now), and explains a failed connection after 4–8 seconds instead of trying for minutes: another network, a firewall, a wrong code, an old version. It is signed with one key from now on, so updates install over it (remove the 0.7.3 one once).
+- **Fix: the first screen could get lost.** When Python answered before Flutter had built its first frame, that message was dropped and the app stayed blank. It is kept now.
+- A port that is in use gives the next free one instead of an error.
+
 ## 0.7.3
 
 - **Every button of every template is pressed in CI now.** A new test opens each screen of the eight templates and the three examples and calls every handler on it (buttons, list items, switches, fields, the tabs, dialog buttons) the way the phone would, one at a time from a fresh screen; then again after the app's own "delete all" button and once more with every table empty. About 530 presses; a red error screen or a logged error fails it. It also catches 0.7.1's finance bug when that is put back.

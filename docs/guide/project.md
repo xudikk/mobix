@@ -139,7 +139,7 @@ Every command also runs as `python manage.py <command>` inside a project.
 | `mobix new <name> [--template t] [--id com.x.app]` | Create a working project from a template (`blank` by default) |
 | `mobix templates`          | List templates: blank, notes, todo, crud, shop, chat                             |
 | `mobix startapp <name>`    | Add an app like Django's (admin.py, apps.py, models.py, tests.py, urls.py, views.py), added to INSTALLED_APPS and the project's urls.py |
-| `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web`, `--no-admin` |
+| `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--usb` (cable), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web`, `--no-admin` |
 | `mobix admin`              | Only the admin website: http://127.0.0.1:8000/admin/ (`--port`)                  |
 | `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
 | `mobix build apk`          | APKs to install on phones, one small file per CPU type. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |

@@ -122,6 +122,11 @@ def cmd_runserver(args: argparse.Namespace) -> int:
         os.environ["MOBIX_VIEW"] = "phone"
         os.environ["MOBIX_HOST"] = host
         os.environ["MOBIX_PORT"] = str(port)
+        if os.name == "nt" and host == "0.0.0.0":     # takes a few seconds: asked while the rest starts
+            from concurrent.futures import ThreadPoolExecutor
+
+            from ._net import firewall_status
+            firewall = ThreadPoolExecutor(1).submit(firewall_status, port)
         os.environ["MOBIX_WINDOW"] = "0" if args.no_window else "1"
     elif args.web:
         os.environ["MOBIX_VIEW"] = "web"
@@ -149,7 +154,7 @@ def cmd_runserver(args: argparse.Namespace) -> int:
     if phone:
         from . import _ft
         if _ft.RENDERER == "native":
-            from . import phone as phones
+            from . import _phone as phones
             from .render.server import project_token
 
             port = int(os.environ["MOBIX_PORT"])
@@ -160,8 +165,7 @@ def cmd_runserver(args: argparse.Namespace) -> int:
                 phones.start_usb(port, token)
             if args.phone or args.lan:
                 if os.name == "nt":
-                    from ._net import firewall_status
-                    os.environ["MOBIX_FIREWALL"] = phones.check_firewall(port, firewall_status(port))
+                    os.environ["MOBIX_FIREWALL"] = phones.check_firewall(port, firewall.result())
                 os.environ["MOBIX_PHONE_ADDRESS"] = phones.print_address(port, token)
         else:
             print_phone_help(f"http://{lan_ip()}:{os.environ['MOBIX_PORT']}")

@@ -12,7 +12,7 @@ cd mysite
 python manage.py runserver           # phone preview window + admin at http://127.0.0.1:8000/admin/
 python manage.py createsuperuser     # an account for the admin
 python manage.py startapp blog       # like Django: admin.py, apps.py, models.py, tests.py, urls.py, views.py
-python manage.py runserver --phone   # also on your real phone over Wi-Fi (Mobix Preview app, scan the QR code)
+python manage.py runserver --phone   # also on your real phone over Wi-Fi (scan the QR code); --usb for the cable
 mobix build apk                      # APKs to install: dist/mysite-0.1.0-arm64-v8a.apk …
 mobix build aab                      # Google Play bundle: dist/mysite-0.1.0.aab
 ```
@@ -188,7 +188,7 @@ Every command also runs as `python manage.py <command>` inside a project.
 | `mobix new <name> [--template t] [--id com.x.app]` | Create a working project from a template (`blank` by default) |
 | `mobix templates`          | List templates: blank, notes, todo, crud, shop, chat                             |
 | `mobix startapp <name>`    | Add an app like Django's (admin.py, apps.py, models.py, tests.py, urls.py, views.py), added to INSTALLED_APPS and the project's urls.py |
-| `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web` (needs `mobix[flet]`), `--no-admin` |
+| `mobix runserver`          | Live preview in a phone-shaped window, plus the admin website. `--phone` (Wi-Fi), `--usb` (cable), `--device pixel7/iphone15/small/fold`, `--no-frame`, `--web` (needs `mobix[flet]`), `--no-admin` |
 | `mobix admin`              | Only the admin website: http://127.0.0.1:8000/admin/ (`--port`)                  |
 | `mobix migrate`            | Create or update database tables (also happens automatically on start)           |
 | `mobix build apk`          | APKs to install on phones, one small file per CPU type. After a Python-only change it rebuilds in seconds. `--universal` for one file, `--arch` to choose CPUs, `--clean` to start over |
@@ -250,10 +250,20 @@ Set `PREVIEW_DEVICE` in `settings.py` to make a device your default. On a small 
 ## On your real phone, over Wi-Fi
 
 ```bash
-mobix runserver --phone
+mobix runserver --phone      # over Wi-Fi: scan the QR code
+mobix runserver --usb        # over the USB cable: no Wi-Fi, no firewall, opens by itself
 ```
 
-prints your computer's address and a QR code. On the phone (same Wi-Fi as the computer) install **Mobix Preview** once: `mobix-preview.apk` from the [GitHub release](https://github.com/xudikk/mobix/releases) of your Mobix version (the command prints the link). Scan the QR code with the camera, or open Mobix Preview and type the address with its pairing code (like `192.168.1.20:8550/k3m9qxa2fd`), and tap Connect: the app runs on the phone at its real size, with real touch and the real keyboard, drawn by the same client as the APK you will build. The phone-shaped window opens on the computer as well. Every save reloads both. No APK of your app is built. The code after the `/` is new every run and only a phone that shows it gets the app, so others on the same Wi-Fi can't open it. Pictures from `assets/` are sent to the phone when it asks for them. `--no-window` serves phones only.
+**`--phone`** prints a QR code and an address like `http://192.168.1.20:8550/k3m9qxa2fd`. Scan it with the phone's camera (phone and computer on the same Wi-Fi): a page opens with **Open the app** and, for the first time, **Install Mobix Preview**. The app runs on the phone at its real size, with real touch and the real keyboard, drawn by the same client as your APK. The phone-shaped window opens on the computer as well, every save reloads both, and no APK of your app is built. When you stop `runserver` the phone waits, and it opens the app again by itself when the server is back. The code after the `/` belongs to the project and stays the same (`--new-code` makes a new one); without it nobody else on the Wi-Fi gets in. Pictures from `assets/` are sent to the phone when it asks for them. `--no-window` serves phones only.
+
+**`--usb`** needs USB debugging on the phone (Settings → About phone → tap Build number 7 times, then Developer options → USB debugging) and Android's `adb`, which `mobix build apk` has already installed. Mobix installs Mobix Preview, opens the app on the phone and connects it through the cable.
+
+**If the phone can't connect**, both sides say why. Most often it is one of these:
+
+- *Windows Firewall.* Mobix looks at its rules, and asks before it opens the port for your own network (Windows then asks you to confirm). Answering no prints the command to do it by hand.
+- *Another network.* The phone is on mobile data, a guest Wi-Fi or a VPN. The phone shows both addresses when they don't match.
+- *A router that keeps devices apart* (offices, cafés, hotels): use `--usb`.
+- *"App not installed"* when updating Mobix Preview from 0.7.3 or older: remove the old one from the phone once. From 0.7.4 on, updates install over it.
 
 The browser version of the old renderer is still there for a phone without Mobix Preview: `pip install "mobix[flet]"` and `mobix runserver --web --phone`.
 
@@ -484,7 +494,7 @@ The emulator in CI has no graphics card, so every start there is slow; on a phon
 
 ## Build time
 
-The **first build on a computer downloads the build tools once**: Flutter (a 35 MB git clone plus the Dart SDK, about 220 MB), the Android SDK with the NDK, and Java 17 (about 200 MB), plus Gradle's packages. After that, a build where only your Python changed takes a few seconds: Mobix puts the new code into the last APK and signs it again. Android's SDK licenses are shown in the terminal the first time, for you to accept. The tools are kept in your home folder (`~/flutter/3.47.9`, `~/Android/sdk` or Android Studio's SDK, `~/java`, `~/.gradle`, and Python's Android build in `~/.mobix/python-android`) and shared by every Mobix project, so **later builds download nothing**. If you already have Flutter of the same version on your PATH, or the Android SDK in `ANDROID_HOME`, they are used as they are. `mobix doctor` shows what is already there.
+The **first build on a computer downloads the build tools once**: Flutter (a 35 MB git clone plus the Dart SDK, about 220 MB), the Android SDK, and Java 17 (about 200 MB), plus Gradle's packages. After that, a build where only your Python changed takes a few seconds: Mobix puts the new code into the last APK and signs it again. Android's SDK licenses are shown in the terminal the first time, for you to accept. The tools are kept in your home folder (`~/flutter/3.47.9`, `~/Android/sdk` or Android Studio's SDK, `~/java`, `~/.gradle`, and Python's Android build in `~/.mobix/python-android`) and shared by every Mobix project, so **later builds download nothing**. If you already have Flutter of the same version on your PATH, or the Android SDK in `ANDROID_HOME`, they are used as they are. `mobix doctor` shows what is already there.
 
 Each project also keeps its last build in `build/mobix-native`, so the next `mobix build apk` only redoes what changed (about 10 seconds after an edit in CI) instead of building the whole Flutter app again. `mobix build apk --clean` throws that away and starts over. Before building, Mobix prints which tools it found and which it will download.
 

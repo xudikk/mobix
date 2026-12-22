@@ -64,7 +64,7 @@ def check_firewall(port: int, status: str) -> str:
 
 def print_address(port: int, token: str) -> str:
     """The QR code and the address to type. Returns the address."""
-    from ._net import addresses
+    from ._net import UNLIKELY, addresses
 
     found = addresses()
     if not found:
@@ -77,7 +77,7 @@ def print_address(port: int, token: str) -> str:
           "scan this with the camera:")
     _code(url)
     print(f"     \033[1;36m{url}\033[0m")
-    others = [a for a in found[1:] if a.score > 0][:3]
+    others = [a for a in found[1:] if a.score >= UNLIKELY][:3]
     if others:
         print("     Doesn't open? This computer has other addresses too: "
               + ", ".join(f"{a.ip}:{port}/{token}" + (f" ({a.name})" if a.name else "") for a in others))

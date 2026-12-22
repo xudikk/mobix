@@ -22,6 +22,9 @@ VIRTUAL = re.compile(r"virtual|vmware|vbox|hyper-v|vethernet|wsl|docker|br-|veth
                      r"zerotier|hamachi|radmin|bluetooth|npcap|utun|warp|nordlynx|proton", re.I)
 
 
+UNLIKELY = 40       # scores below it: a virtual network or a VPN, not the Wi-Fi
+
+
 class Address(NamedTuple):
     ip: str
     name: str           # "Wi-Fi", "Ethernet 2", "wlan0"
@@ -42,7 +45,7 @@ def score(ip: str, name: str = "", wifi: bool = False, gateway: bool = False, ro
     points += 4 if routed else 0
     if VIRTUAL.search(name):
         points -= 40
-    return max(points, 0)
+    return points + UNLIKELY
 
 
 def _routed_ip() -> str:
