@@ -54,6 +54,7 @@ class Connection:
         self._conn: sqlite3.Connection | None = None
         self._path: str | None = None
         self.lock = threading.RLock()
+        self.on_change: Any = None      # called after a statement that wrote something (mobix.sync)
 
     @property
     def path(self) -> str:
@@ -96,7 +97,14 @@ class Connection:
         None (a storage.get() failed with "JSON object must be str, not NoneType").
         """
         with self.lock:
-            return Result(self.get().execute(sql, params))
+            if self.on_change is None:
+                return Result(self.get().execute(sql, params))
+            conn = self.get()
+            before = conn.total_changes
+            result = Result(conn.execute(sql, params))
+            if conn.total_changes != before:
+                self.on_change()
+            return result
 
     def close(self) -> None:
         with self.lock:

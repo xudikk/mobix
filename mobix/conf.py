@@ -33,6 +33,9 @@ DEFAULTS: dict[str, Any] = {
     # Database (SQLite). Relative paths live in the app's data folder.
     "DATABASE": "db.sqlite3",
     "MODELS_MODULE": "models",
+    # Server (mobix.sync): "https://example.com/api/"; every how many seconds it looks for news while the app is open
+    "SYNC_URL": "",
+    "SYNC_EVERY": 60,
     # Accounts (mobix.auth). LOGIN_ROUTE / LOGIN_REDIRECT take a route name or a URL.
     "LOGIN_ROUTE": "login",
     "LOGIN_REDIRECT": "/",

@@ -10,7 +10,7 @@ import pytest
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
 
-@pytest.mark.parametrize("name", ["books", "gallery", "livechat"])
+@pytest.mark.parametrize("name", ["books", "gallery", "livechat", "places"])
 def test_example_project(name, tmp_path):
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     env.pop("MOBIX_SETTINGS_MODULE", None)

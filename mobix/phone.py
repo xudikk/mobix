@@ -53,6 +53,19 @@ def android_permissions(names: Any = None) -> list[str]:
     return out
 
 
+def missing_permissions(project: Path) -> list[str]:
+    """What the code uses and ANDROID_PERMISSIONS doesn't list (``mobix check`` and ``mobix build`` say so)."""
+    import re
+
+    have = android_permissions()
+    uses = {"location": re.compile(r"\brequest\.get_location\("), "notifications": re.compile(r"\brequest\.notify\(")}
+    skip = {"build", "dist", ".venv", "venv", "__pycache__", ".git"}
+    code = [f.read_text(encoding="utf-8", errors="ignore") for f in project.rglob("*.py")
+            if not skip & set(f.relative_to(project).parts)]
+    return [name for name, used in uses.items()
+            if PERMISSIONS[name][0] not in have and any(used.search(text) for text in code)]
+
+
 class PhoneError(Exception):
     """``code``: denied, denied_forever, undeclared, off, timeout, no_camera, unsupported, too_big or failed."""
 

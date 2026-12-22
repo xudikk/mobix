@@ -188,7 +188,7 @@ def _texts(control):
     return out
 
 
-@pytest.mark.parametrize("name", ["books", "gallery", "livechat"])
+@pytest.mark.parametrize("name", ["books", "gallery", "livechat", "places"])
 def test_press_everything_in_examples(name, tmp_path, fake_page, monkeypatch):
     """The example projects too; livechat talks to a relay started for the test."""
     import shutil

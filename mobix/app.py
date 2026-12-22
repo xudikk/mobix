@@ -503,6 +503,9 @@ def load_code() -> list:
     if patterns is None:
         raise RuntimeError(f"{settings.ROOT_URLCONF}.py must define 'urlpatterns'")
     db.migrate()
+    if "mobix.sync" in sys.modules:       # a model is registered with it
+        from . import sync
+        sync.setup()
     prune_admin()
     return list(patterns)
 
@@ -580,6 +583,12 @@ def run(dev: bool | None = None) -> None:
             if close is not None:   # one watcher per window: stop it when that window goes away
                 close(reloader.stop)
         app.start()
+        if "mobix.sync" in sys.modules and settings.SYNC_URL and app.broken is None:
+            from . import sync
+            stop = sync.start(app)
+            close = getattr(getattr(page, "_session", None), "add_close_hook", None)
+            if close is not None:
+                close(stop)
 
     mode = os.environ.get("MOBIX_VIEW", "window")
     port = int(os.environ.get("MOBIX_PORT", "0"))

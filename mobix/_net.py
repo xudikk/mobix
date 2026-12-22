@@ -306,6 +306,15 @@ def install_apk(adb: str, serial: str, apk: Path, app_id: str) -> None:
     raise UsbError(f"Installing on the phone failed: {out[-400:]}")
 
 
+def phone_abi(adb: str, serial: str) -> str:
+    """The phone's CPU type: arm64-v8a, armeabi-v7a, x86_64."""
+    return _adb(adb, "-s", serial, "shell", "getprop", "ro.product.cpu.abi")[1].strip()
+
+
+def phone_name(adb: str, serial: str) -> str:
+    return _adb(adb, "-s", serial, "shell", "getprop", "ro.product.model")[1].strip() or serial
+
+
 def usb_forward(adb: str, serial: str, port: int) -> None:
     """The phone's own 127.0.0.1:port becomes this computer's, through the cable."""
     code, out = _adb(adb, "-s", serial, "reverse", f"tcp:{port}", f"tcp:{port}")

@@ -132,8 +132,6 @@ def rebuild(table: str, wanted: dict[str, str], select: dict[str, str] | None = 
             ex("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", [table, sequence])
     gone = [c for c in have if c not in wanted]
     for _, name, sql in extras:
-        if name.startswith("mobix_sync_"):       # mobix.sync makes its own again
-            continue
         if any(re.search(rf'(?<!\w){re.escape(c)}(?!\w)', sql.split("ON", 1)[-1]) for c in gone):
             continue
         ex(sql)

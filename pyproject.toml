@@ -28,7 +28,7 @@ dependencies = [
 [project.optional-dependencies]
 # The old renderer: `mobix runserver --web` and `mobix build apk --flet`.
 flet = ["flet[all]==1.1.4"]
-test = ["pytest>=8", "trove-classifiers"]
+test = ["pytest>=8", "trove-classifiers", "djangorestframework"]   # a real server for the sync tests
 
 [project.scripts]
 mobix = "mobix.cli:main"

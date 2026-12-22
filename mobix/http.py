@@ -68,6 +68,21 @@ def _ssl_context() -> ssl.SSLContext:
     return context()
 
 
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    """Follow redirects, but never carry a token to another server or fall back from https to http."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if old.scheme == "https" and new.scheme != "https":
+            raise urllib.error.URLError(f"Refusing a redirect from https to {new.scheme}")
+        out = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if out is not None and (old.scheme, old.netloc) != (new.scheme, new.netloc):
+            for name in list(out.headers):
+                if name.lower() in ("authorization", "cookie", "x-api-key"):
+                    del out.headers[name]
+        return out
+
+
 class Client:
     def __init__(self, base_url: str = "", headers: dict[str, str] | None = None,
                  timeout: float = DEFAULT_TIMEOUT, allow_http: bool = False) -> None:
@@ -76,6 +91,7 @@ class Client:
         self.timeout = timeout
         self.allow_http = allow_http
         self._ssl = _ssl_context()
+        self._opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=self._ssl), _Redirects())
 
     def url(self, path: str, params: dict[str, Any] | None = None) -> str:
         full = path if path.startswith(("http://", "https://")) else f"{self.base_url}/{path.lstrip('/')}"
@@ -102,7 +118,7 @@ class Client:
             body = data
         req = urllib.request.Request(url, data=body, headers=hdrs, method=method.upper())
         try:
-            with urllib.request.urlopen(req, timeout=timeout or self.timeout, context=self._ssl) as resp:
+            with self._opener.open(req, timeout=timeout or self.timeout) as resp:
                 return Response(resp.status, resp.geturl(), dict(resp.headers), resp.read())
         except urllib.error.HTTPError as exc:
             return Response(exc.code, url, dict(exc.headers or {}), exc.read() or b"")

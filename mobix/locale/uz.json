@@ -111,5 +111,13 @@
   "Location is switched off on this phone.": "Bu telefonda joylashuv o'chirilgan.",
   "The phone could not find where it is. Try again outside or near a window.": "Telefon joylashuvni aniqlay olmadi. Ko'chada yoki deraza yonida qayta urinib ko'ring.",
   "This phone has no camera app.": "Bu telefonda kamera ilovasi yo'q.",
-  "This works on the phone only.": "Bu faqat telefonda ishlaydi."
+  "This works on the phone only.": "Bu faqat telefonda ishlaydi.",
+  "Please log in again to sync.": "Sinxronlash uchun qaytadan kiring.",
+  "The server's answer was not understood.": "Server javobini tushunib bo'lmadi.",
+  "Syncing…": "Sinxronlanmoqda…",
+  "Waiting to be sent: {n}": "Yuborilishini kutmoqda: {n}",
+  "Offline. Your changes are kept.": "Internet yo'q. O'zgarishlaringiz saqlangan.",
+  "Everything is synced.": "Hammasi sinxronlangan.",
+  "Not synced yet.": "Hali sinxronlanmagan.",
+  "Deleted on the server": "Serverda o'chirilgan"
 }

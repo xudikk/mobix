@@ -99,4 +99,4 @@ REALTIME_URL = "ws://127.0.0.1:8765/"
 # Building the APK
 
 REQUIREMENTS = []               # extra packages from PyPI to bundle (pure Python works best)
-ANDROID_PERMISSIONS = []        # e.g. ["android.permission.CAMERA"]
+ANDROID_PERMISSIONS = []        # "location", "notifications" (camera and files need none)

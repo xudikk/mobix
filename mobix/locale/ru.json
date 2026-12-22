@@ -111,5 +111,13 @@
   "Location is switched off on this phone.": "На этом телефоне отключена геолокация.",
   "The phone could not find where it is. Try again outside or near a window.": "Телефон не смог определить место. Попробуйте на улице или у окна.",
   "This phone has no camera app.": "На этом телефоне нет приложения камеры.",
-  "This works on the phone only.": "Это работает только на телефоне."
+  "This works on the phone only.": "Это работает только на телефоне.",
+  "Please log in again to sync.": "Войдите снова, чтобы синхронизировать.",
+  "The server's answer was not understood.": "Не удалось понять ответ сервера.",
+  "Syncing…": "Синхронизация…",
+  "Waiting to be sent: {n}": "Ожидает отправки: {n}",
+  "Offline. Your changes are kept.": "Нет сети. Изменения сохранены.",
+  "Everything is synced.": "Всё синхронизировано.",
+  "Not synced yet.": "Ещё не синхронизировано.",
+  "Deleted on the server": "Удалено на сервере"
 }

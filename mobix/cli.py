@@ -272,18 +272,78 @@ def cmd_showmigrations(args: argparse.Namespace) -> int:
 def cmd_build(args: argparse.Namespace) -> int:
     project = _enter_project(args.project)
     _warn_unmigrated()
+    from .phone import missing_permissions
+
+    for name in missing_permissions(project):
+        print(f'  ! The code uses {name}, but "{name}" is not in ANDROID_PERMISSIONS (settings.py): it will not work '
+              "in this build.")
     if not getattr(args, "flet", False):
         from .build_native import build_native
 
-        build_native(project, args.target, archs=args.arch or None, clean=args.clean,
-                     sign=not args.debug_sign, universal=getattr(args, "universal", False))
+        archs, phone = args.arch or None, None
+        if getattr(args, "install", False):
+            phone, archs = _phone_to_install_on(archs, late=False)
+        files = build_native(project, args.target, archs=archs, clean=args.clean,
+                             sign=not args.debug_sign, universal=getattr(args, "universal", False))
+        if getattr(args, "install", False):
+            _install(files, phone or _phone_to_install_on(archs, late=True)[0])
         return 0
+    if getattr(args, "install", False):
+        print("  --install works with Mobix's own build, not with --flet.")
+        return 1
     from .build import build_android
 
     build_android(project, args.target, sign=not args.debug_sign,
                   universal=getattr(args, "universal", False), archs=args.arch or None,
                   verbose=args.verbose, clean=args.clean)
     return 0
+
+
+def _phone_to_install_on(archs: list[str] | None, late: bool) -> tuple[tuple[str, str] | None, list[str] | None]:
+    """The phone on the cable, looked for before the build: a missing one is known now, not after minutes."""
+    from . import _net
+    from .build import BuildError
+
+    adb = _net.find_adb()
+    if not adb:
+        if late:
+            raise BuildError("The APK is ready in dist/, but Android's adb was not found to install it.")
+        return None, archs            # the first build: adb comes with the Android tools it downloads
+    try:
+        serial = _net.usb_device(adb)
+    except _net.UsbError as exc:
+        raise BuildError(str(exc) + (" The APK is ready in dist/." if late else "")) from None
+    abi = _net.phone_abi(adb, serial)
+    if abi.startswith("armeabi"):
+        raise BuildError("This phone has a 32-bit processor (armeabi-v7a), and Python's official Android build has "
+                         "none for it.")
+    if not late:
+        print(f"  Phone: {_net.phone_name(adb, serial)} ({abi})")
+    if archs and abi and abi not in archs and not late:
+        archs = [*archs, abi]
+    return (adb, serial), archs or ([abi] if abi else None)
+
+
+def _install(files: list[Path], phone: tuple[str, str] | None) -> None:
+    from . import _net
+    from .build import BuildError
+    from .conf import settings
+
+    assert phone is not None
+    adb, serial = phone
+    abi = _net.phone_abi(adb, serial)
+    apk = next((f for f in files if abi and f"-{abi}." in f.name), None) or next(
+        (f for f in files if not any(a in f.name for a in ("arm64-v8a", "x86_64"))), None)
+    if apk is None:
+        raise BuildError(f"No APK for this phone's processor ({abi}) was built. Leave out --arch, or add {abi} to it.")
+    print(f"  Installing {apk.name} …", flush=True)
+    try:
+        _net.install_apk(adb, serial, apk, settings.APP_ID)
+    except _net.UsbError as exc:
+        raise BuildError(str(exc)) from None
+    opened = _net.start_app(adb, serial, settings.APP_ID)
+    print(f"  ✔ {settings.APP_NAME} is on {_net.phone_name(adb, serial)}" + (" and open." if opened else "."))
+    print(f"    Its messages and errors: {Path(adb).name} logcat -s python.stdout python.stderr mobix")
 
 
 def _warn_unmigrated() -> None:
@@ -454,7 +514,16 @@ def cmd_check(args: argparse.Namespace) -> int:
         issues.append("PASSWORD_MIN_LENGTH is below 8.")
     if int(settings.SESSION_DAYS) > 90:
         notes.append("SESSION_DAYS is over 90: logins stay valid a long time.")
-    risky = [p for p in settings.ANDROID_PERMISSIONS if any(w in p for w in
+    from .phone import android_permissions, missing_permissions
+
+    try:
+        permissions = android_permissions()
+        for name in missing_permissions(project):
+            issues.append(f'The code uses {name}: add "{name}" to ANDROID_PERMISSIONS in settings.py.')
+    except ValueError as exc:
+        issues.append(str(exc))
+        permissions = []
+    risky = [p for p in permissions if any(w in p for w in
              ("SMS", "CALL_LOG", "READ_CONTACTS", "ACCESS_BACKGROUND_LOCATION", "MANAGE_EXTERNAL_STORAGE"))]
     if risky:
         notes.append(f"Sensitive permissions need a Google Play declaration: {', '.join(risky)}")
@@ -565,6 +634,8 @@ def make_parser() -> argparse.ArgumentParser:
         s = targets.add_parser(target, help=text)
         if target == "apk":
             s.add_argument("--universal", action="store_true", help="one bigger APK for every CPU type")
+            s.add_argument("--install", action="store_true",
+                           help="then install and open it on the phone on the USB cable")
             s.add_argument("--debug-sign", action="store_true", help="skip your upload key, use a debug signature")
         else:
             s.set_defaults(debug_sign=False)

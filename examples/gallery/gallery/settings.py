@@ -92,4 +92,4 @@ ADMIN_PORT = 8000               # mobix runserver serves the admin at http://127
 # Building the APK
 
 REQUIREMENTS = []               # extra packages from PyPI to bundle (pure Python works best)
-ANDROID_PERMISSIONS = []        # e.g. ["android.permission.CAMERA"]
+ANDROID_PERMISSIONS = []        # "location", "notifications" (camera and files need none)

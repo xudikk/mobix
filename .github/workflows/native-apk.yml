@@ -7,6 +7,7 @@ on:
   push:
     branches: [main]
     paths: ["mobix/client/**", "mobix/render/**", "mobix/build_native.py", "mobix/toolchain.py", "mobix/app.py", "mobix/motion.py",
+            "mobix/phone.py", "mobix/migrations.py", "examples/places/**", ".github/scripts/phone_features.py",
             ".github/workflows/native-apk.yml", ".github/scripts/measure_startup.py", "benchmarks/flutter_baseline/**"]
   workflow_dispatch:
 
@@ -67,6 +68,29 @@ jobs:
           for f in dist/*.apk; do echo "SIZE $(basename "$f") $(stat -c %s "$f")"; done
           python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); [print(f'{i.compress_size:>10}  {i.filename}') for i in sorted(z.infolist(), key=lambda i: -i.compress_size)[:16]]" dist/*arm64-v8a.apk
           echo "pyc files in python.org's package: $(find ~/.mobix/python-android -name '*.pyc' | wc -l)"
+      - name: examples/places, and an update of it that renames a field
+        env:
+          MOBIX_BRIDGE_DIR: ${{ runner.temp }}/bridge
+        run: |
+          cp -r examples/places "$RUNNER_TEMP/placesdemo" && cd "$RUNNER_TEMP/placesdemo" && mkdir -p "$RUNNER_TEMP/places"
+          mobix build apk --arch x86_64
+          cp dist/*.apk "$RUNNER_TEMP/places/v1.apk"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump permissions dist/*.apk | tee perms.txt
+          grep -q ACCESS_FINE_LOCATION perms.txt && grep -q POST_NOTIFICATIONS perms.txt && ! grep -q CAMERA perms.txt
+          "$BT/aapt2" dump badging dist/*.apk | grep -E "application-icon-(160|640|65534)"
+          ! "$BT/aapt2" dump permissions "$GITHUB_WORKSPACE"/shopdemo/dist/*x86_64.apk | grep -E "LOCATION|NOTIFICATIONS"
+          sed -i 's/title = db/name = db/; s/self\.title/self.name/' journal/models.py
+          sed -i 's/Place(title=/Place(name=/; s/create(title=/create(name=/; s/p\.title/p.name/g' journal/views.py
+          sed -i 's/"title"/"name"/g' journal/admin.py
+          mobix makemigrations --rename journal.Place.title=name
+          mobix build apk --arch x86_64 | tee rebuild.log
+          grep -q "Flutter part is reused" rebuild.log && ! grep -q "needs a migration" rebuild.log
+          cp dist/*.apk "$RUNNER_TEMP/places/v2.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: places-apk
+          path: ${{ runner.temp }}/places/
       - name: Mobix Preview for the emulator
         working-directory: mobix/client
         env:
@@ -189,7 +213,15 @@ jobs:
           script: |
             adb root || true
             sleep 3
+            python .github/scripts/phone_features.py apks/places-apk/v1.apk apks/places-apk/v2.apk screenshots || touch features-failed
             python .github/scripts/usb_preview.py apks/preview-apk/mobix-preview.apk
             python .github/scripts/measure_startup.py "$(ls apks/native-apk/*x86_64*.apk | head -1)" native 4
             python .github/scripts/measure_startup.py "$(ls apks/flutter-apk/*x86_64*.apk | head -1)" flutter 4
             if [ -d apks/flet-apk ]; then python .github/scripts/measure_startup.py "$(ls apks/flet-apk/*x86_64*.apk | head -1)" flet 4; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/
+      - name: Did the phone features pass?
+        run: test ! -e features-failed
