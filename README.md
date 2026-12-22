@@ -30,7 +30,7 @@ mobix build aab                      # Google Play bundle: dist/mysite-0.1.0.aab
 
 *Real screenshots of `mobix runserver`: the shop (clean theme), finance (glass, dark), chat (soft) and news (clean, dark) templates, exactly as `mobix new` makes them. The preview is a phone, not a box: rounded body, status bar with the clock, camera cut-out and gesture bar, at the device's real size. Save a file and the screen updates in place, no rebuild, no restart.*
 
-> **Status: alpha (0.6).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
+> **Status: alpha (0.8).** The core works and is tested; the API may still change. See [What works today](#what-works-today).
 
 ---
 
@@ -514,12 +514,12 @@ The key lives in your home folder, not in the project, so it never ends up in gi
 
 ## What works today
 
-Tested (`pytest`, 108 tests) and run for real:
+Tested (`pytest`, more than 220 tests) and run for real:
 
 - `mobix new` and `startapp` in Django's layout, `python manage.py` commands, every template's own `tests.py`, routing, navigation, the ORM and auto-migration
 - `mobix runserver` in a real Flutter desktop window: navigation with sliding screens, tabs, refresh in place, and hot reload in ~30 ms
 - every template in all four themes, light and dark, in the real preview window (the screenshots above); switching the theme, light/dark and the language live by clicking in the window
-- `mobix runserver --phone`: the app served over the network with the QR code; two clients connected to it at once, like a phone and the window (Mobix Preview on a real phone was not tested here)
+- `mobix runserver --phone` and `--usb`: Mobix Preview in an Android emulator, and two clients connected at once, like a phone and the window; the addresses and the firewall check on Windows (a real phone on a real Wi-Fi was not tested here)
 - the APK with Mobix's own client and python.org's Python, built in CI and opened in an Android emulator, screen for screen like the Flet build
 - the admin website: sign-in, search, filters, add, edit, delete, CSRF and Host checks, over real HTTP
 - `mobix sign` key creation (password via environment only)
@@ -536,9 +536,10 @@ Not yet: iOS, push notifications.
 4. **0.4 – Templates**: six project templates, `startapp`, phone-shaped preview, Material 3 defaults.
 5. **0.5 – Feels like a phone**: screens slide in and out, refresh in place, `runserver --phone` over Wi-Fi, the admin as a website.
 6. **0.6 – Design**: four themes with light and dark, bundled fonts, transitions and entrance animations, skeletons, 30+ themed components with charts, shop, chat, finance and news templates, a documentation site.
-7. **0.7 – Own client** (this): Mobix draws with its own Flutter client and protocol instead of Flet, python.org's Python in the APK, Mobix Preview for phones, 4 packages instead of 55, smaller and lighter APKs.
-8. **0.8 – Data**: real migrations (rename/remove columns), sync with a REST/Django backend.
-9. **0.9 – Devices**: push notifications, camera, location; the browser preview on the own client; Rust only where profiling shows computation is the bottleneck.
+7. **0.7 – Own client**: Mobix draws with its own Flutter client and protocol instead of Flet, python.org's Python in the APK, Mobix Preview for phones, 4 packages instead of 55, smaller and lighter APKs.
+8. **0.8 – Preview and speed** (released): `runserver --phone` that connects or says why not, `--usb`, a first build that survives a broken download, refreshes that send only what changed, tabs, date and time pickers, Markdown, share and open links.
+9. **0.9 – Data and devices** (next): renaming and removing columns without losing data, camera, files, location and notifications, offline-first sync with a Django or REST backend, web pages and video in a screen, `build apk --install`.
+10. **Later**: push notifications from a server, iOS, the browser preview on the own client; Rust only where profiling shows computation is the bottleneck.
 
 ## Compared with
 

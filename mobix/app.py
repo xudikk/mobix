@@ -45,7 +45,7 @@ def _project_dir() -> str:
 
 
 class MobixApp:
-    def __init__(self, page: ft.Page, dev: bool = False) -> None:
+    def __init__(self, page: ft.Page, dev: bool = False, show_errors: bool = False) -> None:
         self.page = page
         self.dev = dev
         self.stack: list[tuple[Request, ft.View]] = []
@@ -55,7 +55,14 @@ class MobixApp:
         self._dirty: set[int] = set()   # ids of views whose contents changed since the last draw
         self._navs: dict[tuple, Any] = {}   # bottom bars kept between tab switches, so they animate
         self.last_error: BaseException | None = None   # what the last screen that failed to build raised
-        self.load_project()
+        self.broken: Exception | None = None   # the project could not be loaded (show_errors=True)
+        try:
+            self.load_project()
+        except Exception as exc:
+            if not show_errors:
+                raise
+            log.exception("The project could not be loaded")
+            self.broken = exc
         self.setup_page()
 
     # ------------------------------------------------------------------ setup
@@ -124,6 +131,10 @@ class MobixApp:
             self.apply_theme()
 
     def start(self) -> None:
+        if self.broken is not None:     # a failed migration, an import error: say it, instead of a blank screen
+            self.stack = [(Request(self, "/", {}, {}), self.error_view("(start)", self.broken, False))]
+            self.sync(animate=False)
+            return
         # MOBIX_START_ROUTE opens another screen first (handy for screenshots and while you design one)
         self.navigate(os.environ.get("MOBIX_START_ROUTE") or settings.INITIAL_ROUTE, replace=True)
 
@@ -299,6 +310,15 @@ class MobixApp:
 
     def retry(self, url: str) -> None:
         """Build the error screen's own URL again (Try again)."""
+        if self.broken is not None:
+            self.broken = None
+            try:
+                self.load_project()
+            except Exception as exc:
+                self.broken = exc
+            self.stack.clear()
+            self.start()
+            return
         for i, (req, view) in enumerate(self.stack):
             if getattr(view, "data", None) == "mobix-error" and req.url == url:
                 motion.set_enabled(True)
@@ -440,6 +460,9 @@ class MobixApp:
         try:
             self.load_project()
             self.setup_page()
+            if self.broken is not None:
+                self.broken = None
+                self.stack.clear()
         except Exception as exc:
             log.exception("Reload failed")
             self.stack = [(Request(self, "/", {}, {}), self.error_view("(reload)", exc, False))]
@@ -536,7 +559,7 @@ def run(dev: bool | None = None) -> None:
         sys.path.insert(0, project)
 
     def main(page: ft.Page) -> None:
-        app = MobixApp(page, dev=dev)
+        app = MobixApp(page, dev=dev, show_errors=True)
         page.data = app
         if dev:
             from .dev import start_watcher

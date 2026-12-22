@@ -134,7 +134,8 @@ def _zip_tree(z: zipfile.ZipFile, src: Path, arc: str, skip: set[str] | None = N
         rel = f.relative_to(src)
         if any(part in EXCLUDE or part in (skip or ()) for part in rel.parts):
             continue
-        if f.is_file() and not f.name.endswith((".pyc", ".jks", ".keystore")) and not f.name.startswith("db.sqlite3"):
+        if f.is_file() and not f.name.endswith((".pyc", ".jks", ".keystore", ".before-migrate")) \
+                and not f.name.startswith("db.sqlite3") and f.name != "mobix-schema.json":
             z.write(f, f"{arc}/{rel.as_posix()}" if arc else rel.as_posix())
 
 

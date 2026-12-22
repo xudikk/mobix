@@ -192,8 +192,86 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_makemigrations(args: argparse.Namespace) -> int:
+    """Compare the models with what was shipped, ask about what is gone, write the migration files."""
+    project = _enter_project(args.project)
+    from . import migrations
+    from .term import ask_yes_no
+
+    _load_models()
+    if args.empty is not None:
+        app = args.empty.replace(".", "_")
+        if app not in migrations.folders():
+            print(f"  No app '{args.empty}' in INSTALLED_APPS.")
+            return 1
+        f = migrations.write(app, [], args.name)
+        print(f"  ✔ {f.relative_to(project)} (empty: write its operations yourself)")
+        return 0
+    yes = {f"rename {r}" for r in args.rename} | {f"remove {r}" for r in args.remove}
+    keep = {f"remove {r}" for r in args.keep}
+    asked: set[str] = set()
+    open_questions: list[str] = []
+
+    def ask(question: str, key: str) -> bool:
+        asked.add(key)
+        if key in yes:
+            return True
+        if key in keep or f"remove {key[7:].split('=')[0]}" in yes | keep:
+            return False
+        if key.startswith("rename ") and any(k.split("=")[0] == key.split("=")[0] for k in yes):
+            return False
+        if sys.stdin.isatty():
+            return ask_yes_no(f"  {question} [y/N]: ")
+        open_questions.append(key)
+        return False
+
+    found = migrations.detect(ask)
+    unknown = sorted((yes | keep) - asked)
+    if unknown:
+        print("  Nothing like this changed in the models: " + ", ".join(unknown))
+        return 1
+    if open_questions:
+        print("  Mobix can't guess what happened to these, and nobody is at the keyboard. Run it again with an answer:")
+        for key in open_questions:
+            kind, what = key.split(" ", 1)
+            print(f"    --{kind} {what}" + (f"    (or --keep {what}: leave the data where it is)" if kind == "remove" else ""))
+        return 1
+    if not any(found.values()):
+        migrations.save_schema()
+        print("  No changes that need a migration. (New models and fields are added by themselves.)")
+        return 0
+    for app, ops in found.items():
+        f = migrations.write(app, ops, args.name)
+        print(f"  ✔ {f.relative_to(project)}")
+    for line in migrations.report(found):
+        print(f"    - {line}")
+    migrations.save_schema()
+    print("  Run it here with: python manage.py migrate (a running preview does it by itself). "
+          "Phones run it after the update.")
+    return 0
+
+
+def cmd_showmigrations(args: argparse.Namespace) -> int:
+    _enter_project(args.project)
+    from . import migrations
+    from .app import load_installed_apps
+
+    load_installed_apps()
+    rows = migrations.status()
+    app = None
+    for name, stem, done in rows:
+        if name != app:
+            app = name
+            print(name or "(project)")
+        print(f"  [{'X' if done else ' '}] {stem}")
+    if not rows:
+        print("  No migrations.")
+    return 0
+
+
 def cmd_build(args: argparse.Namespace) -> int:
     project = _enter_project(args.project)
+    _warn_unmigrated()
     if not getattr(args, "flet", False):
         from .build_native import build_native
 
@@ -206,6 +284,25 @@ def cmd_build(args: argparse.Namespace) -> int:
                   universal=getattr(args, "universal", False), archs=args.arch or None,
                   verbose=args.verbose, clean=args.clean)
     return 0
+
+
+def _warn_unmigrated() -> None:
+    """Before a build: a field that left the models without a migration leaves its data behind on phones."""
+    try:
+        from . import migrations
+
+        _load_models()
+        open_changes = migrations.pending_questions()
+        if not open_changes:
+            migrations.save_schema()
+            return
+    except Exception as exc:        # a project that can't be loaded here can still be built
+        print(f"  ! The models were not compared with the last build: {type(exc).__name__}: {exc}")
+        return
+    print("  ! Your models changed in a way that needs a migration, or people lose sight of their data:")
+    for line in open_changes[:6]:
+        print(f"      {line}")
+    print("    Run 'mobix makemigrations' first, then build again. (Building goes on without it.)")
 
 
 def cmd_sign(args: argparse.Namespace) -> int:
@@ -447,6 +544,20 @@ def make_parser() -> argparse.ArgumentParser:
     s.add_argument("--project")
     s.set_defaults(func=cmd_migrate)
 
+    s = sub.add_parser("makemigrations", help="write a migration for renamed, removed or changed fields")
+    s.add_argument("--name", help="name of the file")
+    s.add_argument("--empty", metavar="APP", help="an empty migration, for your own RunPython")
+    s.add_argument("--rename", action="append", default=[], metavar="app.Model.old=new", help="answer without asking")
+    s.add_argument("--remove", action="append", default=[], metavar="app.Model.field", help="answer without asking")
+    s.add_argument("--keep", action="append", default=[], metavar="app.Model.field",
+                   help="gone from the model, but leave its data on the phones")
+    s.add_argument("--project")
+    s.set_defaults(func=cmd_makemigrations)
+
+    s = sub.add_parser("showmigrations", help="which migrations this computer's database has had")
+    s.add_argument("--project")
+    s.set_defaults(func=cmd_showmigrations)
+
     build = sub.add_parser("build", help="build the app: 'mobix build apk' or 'mobix build aab'")
     targets = build.add_subparsers(dest="target", required=True)
     for target, text in (("apk", "APK files to install on phones (one per CPU type)"),
@@ -541,8 +652,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except Exception as exc:
         from .build import BuildError
+        from .migrations import MigrationError
 
-        if isinstance(exc, BuildError):
+        if isinstance(exc, (BuildError, MigrationError)):
             print(f"  ✘ {exc}", file=sys.stderr)
             return 1
         raise

@@ -11,8 +11,8 @@
     Note.objects.filter(done=False).order_by("-created")
 
 Tables are created and new columns are added automatically when the app
-starts (``mobix migrate`` does the same by hand). There are no migration
-files to write: removing or renaming a column is not automatic yet.
+starts (``mobix migrate`` does the same by hand). To rename or remove a field
+without losing data, run ``mobix makemigrations`` (see :mod:`mobix.migrations`).
 """
 
 from __future__ import annotations
@@ -763,23 +763,12 @@ class Model(metaclass=ModelBase):
 
 
 def migrate(models: list[type[Model]] | None = None, verbose: bool = False) -> list[str]:
-    """Create missing tables and add missing columns. Returns what changed."""
-    changes: list[str] = []
-    for model in models or list(registry.values()):
-        table = model._meta.table
-        existing = {r["name"] for r in connection.execute(f'PRAGMA table_info("{table}")').fetchall()}
-        if not existing:
-            cols = ", ".join(f.ddl() for f in model._meta.fields.values())
-            connection.execute(f'CREATE TABLE IF NOT EXISTS "{table}" ({cols})')
-            changes.append(f"Created table {table}")
-            continue
-        for f in model._meta.fields.values():
-            if f.column not in existing:
-                ddl = f.ddl().replace(" UNIQUE", "")
-                if not f.null and f.get_default() is None and not isinstance(f, ForeignKey):
-                    ddl = ddl.replace(" NOT NULL", "")  # SQLite needs a default for NOT NULL
-                connection.execute(f'ALTER TABLE "{table}" ADD COLUMN {ddl}')
-                changes.append(f"Added column {table}.{f.column}")
+    """Run the apps' migrations, then create missing tables and add missing columns. Returns what changed."""
+    from . import migrations
+
+    changes: list[str] = [] if models else migrations.run_pending()
+    changes += migrations.add_missing(models or list(registry.values()))
+    changes += migrations.loosen(models or list(registry.values()))
     for model in models or list(registry.values()):
         table = model._meta.table
         wanted = [[f.name] for f in model._meta.fields.values() if f.db_index and not f.unique] + model._meta.indexes

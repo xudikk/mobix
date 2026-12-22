@@ -48,7 +48,8 @@ def _toml_str(value: str) -> str:
 
 
 def _ignore(directory: str, names: list[str]) -> set[str]:
-    return {n for n in names if n in EXCLUDE or n.startswith("db.sqlite3") or n.endswith((".jks", ".keystore", ".pyc"))}
+    return {n for n in names if n in EXCLUDE or n.startswith("db.sqlite3") or n == "mobix-schema.json"
+            or n.endswith((".jks", ".keystore", ".pyc", ".before-migrate"))}
 
 
 def stage_project(project: Path, clean: bool = False) -> Path:
