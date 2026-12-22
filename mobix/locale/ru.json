@@ -102,5 +102,14 @@
   "This screen could not open.": "Этот экран не открылся.",
   "While opening {url}": "При открытии {url}",
   "Enter a valid date.": "Введите правильную дату.",
-  "Enter a valid time.": "Введите правильное время."
+  "Enter a valid time.": "Введите правильное время.",
+  "location": "геолокация",
+  "notifications": "уведомления",
+  "camera": "камера",
+  "The app was not allowed to use: {what}": "Приложению не дали доступ: {what}",
+  "Allow it in the phone's settings: {what}": "Разрешите в настройках телефона: {what}",
+  "Location is switched off on this phone.": "На этом телефоне отключена геолокация.",
+  "The phone could not find where it is. Try again outside or near a window.": "Телефон не смог определить место. Попробуйте на улице или у окна.",
+  "This phone has no camera app.": "На этом телефоне нет приложения камеры.",
+  "This works on the phone only.": "Это работает только на телефоне."
 }

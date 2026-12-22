@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'canvas.dart';
+import 'media.dart';
 import 'more.dart';
 import 'node.dart';
 import 'parse.dart';
@@ -454,6 +455,10 @@ Widget _build(BuildContext context, Node n) {
       return Builder(builder: (c) => navDrawer(c, n, theme));
     case 'tabs':
       return TabsNode(n);
+    case 'webview':
+      return WebViewNode(n);
+    case 'video':
+      return VideoNode(n);
   }
   return Container(
     padding: const EdgeInsets.all(6),

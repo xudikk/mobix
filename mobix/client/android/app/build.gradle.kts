@@ -60,6 +60,12 @@ android {
         }
     }
 
+    // Mobix Preview runs everybody's app, so it may ask for all that Mobix can do. An app built with
+    // `mobix build apk` gets only its own ANDROID_PERMISSIONS (written to src/release/AndroidManifest.xml).
+    if (project.findProperty("mobixPreview") == "true") {
+        sourceSets.getByName("release").manifest.srcFile("src/preview/AndroidManifest.xml")
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName(if (keystore != null) "mobix" else "debug")

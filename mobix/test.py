@@ -32,6 +32,9 @@ class _Page:
         self.window = SimpleNamespace(width=None, height=None, resizable=True, always_on_top=False)
         self.title = ""
         self.data = None
+        # What the phone answers: page.phone_answers["location"] = (41.3, 69.2), or a PhoneError("denied").
+        # "camera" and "pick" take a list of PhoneFile. What was asked is in page.actions.
+        self.phone_answers: dict[str, Any] = {}
 
     def update(self, *controls: Any) -> None:
         pass

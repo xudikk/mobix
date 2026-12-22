@@ -178,6 +178,66 @@ class Request:
         """The clock: ``request.pick_time(lambda t: ...)`` gets a ``datetime.time``."""
         self.page.show_dialog(ft.TimePicker(value=value, on_change=lambda e: on_pick(e.control.value), **kw))
 
+    # -- the phone itself (mobix/phone.py) ---------------------------------
+    def take_photo(self, on_photo: Any, on_error: Any = None, max_size: int = 2048) -> None:
+        """The camera app. ``on_photo(photo)`` gets a PhoneFile (``photo.path``, ``photo.save("photos")``);
+        nothing is called when the person goes back. ``max_size``: its longer side in pixels, 0 for the original."""
+        self._files("camera", {"max_size": max_size}, on_photo, on_error, False)
+
+    def record_video(self, on_video: Any, on_error: Any = None, max_seconds: int | None = None) -> None:
+        """The camera app, for a video."""
+        self._files("camera", {"video": True, "max_seconds": max_seconds}, on_video, on_error, False)
+
+    def pick_image(self, on_pick: Any, on_error: Any = None, multiple: bool = False, max_size: int = 2048) -> None:
+        """Choose a picture. With ``multiple=True`` ``on_pick`` gets a list."""
+        self._files("pick", {"types": ["image/*"], "multiple": multiple, "max_size": max_size}, on_pick, on_error, multiple)
+
+    def pick_file(self, on_pick: Any, on_error: Any = None, types: list[str] | None = None,
+                  multiple: bool = False) -> None:
+        """Choose any file, or only some kinds: ``types=["application/pdf", "text/csv"]``."""
+        self._files("pick", {"types": list(types or []), "multiple": multiple}, on_pick, on_error, multiple)
+
+    def _files(self, method: str, args: dict[str, Any], done: Any, error: Any, many: bool) -> None:
+        from . import phone
+
+        def answer(value: Any) -> None:
+            files = phone.as_files(value)
+            if files:
+                done(files if many else files[0])
+        phone.ask(self, method, {k: v for k, v in args.items() if v is not None}, answer, error)
+
+    def get_location(self, on_location: Any, on_error: Any = None, precise: bool = True, timeout: float = 20) -> None:
+        """Where the phone is, once: ``on_location(here)`` with ``here.latitude``, ``.longitude``, ``.accuracy``."""
+        from . import phone
+
+        phone.ask(self, "location", {"precise": precise, "timeout": int(timeout * 1000)},
+                  lambda v: on_location(phone.as_location(v)), on_error)
+
+    def notify(self, title: str, text: str = "", at: Any = None, every: str | None = None, id: int | None = None,
+               route: str | None = None, channel: str | None = None, on_error: Any = None) -> int:
+        """A notification on this phone, now or later, also when the app is closed. No server needed.
+
+        ``at``: a datetime, a time (its next one) or a timedelta. ``every``: "hour", "day" or "week". The same ``id``
+        replaces the earlier one. ``route``: the screen a tap opens. Returns the id, for ``cancel_notification``.
+        """
+        from . import phone
+
+        item = phone.notification(title, text, at, every, id, route, channel)
+        phone.ask(self, "notify", item, lambda v: None, on_error)
+        return item["id"]
+
+    def cancel_notification(self, id: int | None = None) -> None:
+        """Take back one notification (shown or planned), or all of them."""
+        from . import phone
+
+        phone.ask(self, "cancel_notification", {"id": id}, lambda v: None, lambda e: None)
+
+    def open_app_settings(self) -> None:
+        """The phone's settings page of this app, where a refused permission can be allowed."""
+        from . import phone
+
+        phone.ask(self, "app_settings", {}, lambda v: None, lambda e: None)
+
     def background(self, work: Any, then: Any = None, error: Any = None) -> None:
         """Run slow work (network, big queries) off the UI thread.
 

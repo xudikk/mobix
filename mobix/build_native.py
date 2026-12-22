@@ -181,6 +181,92 @@ def stage_app(project: Path, client: Path, out: Path | None = None) -> None:
         _zip_tree(z, work, "site-packages", skip={".mobix-packages"})
 
 
+# ----------------------------------------------------------------------------- permissions and icon
+
+def app_icon(project: Path) -> Path | None:
+    f = project / "assets" / "icon.png"
+    return f if f.exists() else None
+
+
+def _edge_color(png: bytes) -> str:
+    """The average colour of the icon's top edge, for what Android shows around it; white when it can't be read."""
+    import struct
+    import zlib
+
+    try:
+        width, _, depth, kind, _, _, interlaced = struct.unpack(">IIBBBBB", png[16:29])
+        size = {2: 3, 6: 4}.get(kind)
+        if depth != 8 or size is None or interlaced:
+            return "#FFFFFF"
+        at, data = 8, b""
+        while at < len(png):
+            (n,) = struct.unpack(">I", png[at:at + 4])
+            if png[at + 4:at + 8] == b"IDAT":
+                data += png[at + 8:at + 8 + n]
+            at += 12 + n
+        row = bytearray(zlib.decompressobj().decompress(data, 1 + width * size))
+        how, row = row[0], row[1:]
+        if how in (1, 3, 4):           # filters that use the pixel on the left (there is no row above)
+            for i in range(size, len(row)):
+                row[i] = (row[i] + (row[i - size] // 2 if how == 3 else row[i - size])) & 255
+        pixels = [row[i:i + size] for i in range(0, len(row), size)]
+        solid = [p for p in pixels if size == 3 or p[3] > 200]
+        if len(solid) < len(pixels) * 0.8:
+            return "#FFFFFF"
+        return "#" + "".join(f"{sum(p[c] for p in solid) // len(solid):02X}" for c in range(3))
+    except (struct.error, zlib.error, IndexError, ValueError):
+        return "#FFFFFF"
+
+
+def stage_icon(project: Path, client: Path) -> None:
+    """assets/icon.png becomes the app's icon: as it is on old phones, on a background in its own colour on
+    Android 8 and newer, where the phone cuts icons into its own shape."""
+    res = client / "android" / "app" / "src" / "main" / "res"
+    adaptive = res / "mipmap-anydpi-v26" / "ic_launcher.xml"
+    adaptive.unlink(missing_ok=True)
+    icon = app_icon(project)
+    if icon is None:
+        return
+    png = icon.read_bytes()
+    if png[:8] != b"\x89PNG\r\n\x1a\n":
+        print("  ! assets/icon.png is not a PNG picture: the app gets Mobix's own icon.")
+        return
+    width, height = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+    if width != height or width < 192:
+        print(f"  ! assets/icon.png is {width}×{height}: a square of 512×512 or more looks best.")
+    for old in res.glob("mipmap-*/ic_launcher*.png"):
+        old.unlink()
+    for name in ("ic_launcher.png", "ic_launcher_app.png"):
+        (res / "mipmap-xxxhdpi").mkdir(parents=True, exist_ok=True)
+        (res / "mipmap-xxxhdpi" / name).write_bytes(png)
+    adaptive.parent.mkdir(parents=True, exist_ok=True)
+    adaptive.write_text('<?xml version="1.0" encoding="utf-8"?>\n'
+                        '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                        f'    <background><color android:color="{_edge_color(png)}"/></background>\n'
+                        '    <foreground><inset android:drawable="@mipmap/ic_launcher_app" android:inset="16.7%"/></foreground>\n'
+                        '</adaptive-icon>\n', encoding="utf-8")
+
+
+def stage_permissions(client: Path) -> None:
+    """settings.ANDROID_PERMISSIONS, as the manifest of the release build (Gradle merges it into the main one)."""
+    from .phone import android_permissions
+
+    folder = client / "android" / "app" / "src" / "release"
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = "".join(f'    <uses-permission android:name="{p}"/>\n' for p in _permissions_checked(android_permissions()))
+    (folder / "AndroidManifest.xml").write_text(
+        f'<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n{rows}</manifest>\n', encoding="utf-8")
+
+
+def _permissions_checked(names: list[str]) -> list[str]:
+    import re
+
+    for p in names:
+        if not re.fullmatch(r"[A-Za-z][\w.]*", p):
+            raise BuildError(f"ANDROID_PERMISSIONS: {p!r} is not a permission's name.")
+    return names
+
+
 # ----------------------------------------------------------------------------- the C bridge
 
 BRIDGE_URL = "https://github.com/xudikk/mobix/releases/download/v{version}/libmobixpy-py{py}-{abi}.so"
@@ -235,12 +321,16 @@ def _tree_files(root: Path) -> dict[str, str]:
 def shell_parts(archs: list[str], universal: bool) -> dict[str, Any]:
     """Everything that ends up in the APK except your Python code. Same parts: the Flutter build can be reused."""
     from . import __version__
+    from .phone import android_permissions
     from .toolchain import FLUTTER_VERSION
+
+    icon = app_icon(Path(os.environ.get("MOBIX_PROJECT_DIR") or os.getcwd()))
 
     return {"mobix": __version__, "client": _tree_files(client_source()), "flutter": FLUTTER_VERSION,
             "python": PYTHON_VERSION, "stdlib_skip": sorted(STDLIB_SKIP), "archs": archs, "universal": universal,
             "id": settings.APP_ID, "name": settings.APP_NAME, "version": str(settings.VERSION),
-            "build": int(settings.BUILD_NUMBER), "format": 3}
+            "build": int(settings.BUILD_NUMBER), "format": 4, "permissions": android_permissions(),
+            "icon": hashlib.sha1(icon.read_bytes()).hexdigest() if icon else ""}
 
 
 def shell_key(archs: list[str], universal: bool) -> str:
@@ -512,6 +602,8 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
     src = client_source()
     shutil.copytree(src, client, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("build", ".dart_tool", "jniLibs", "assets", "python"))
+    stage_icon(project, client)
+    stage_permissions(client)
     for abi in archs:
         stage_python(client, abi)
         bridge = bridges[abi]

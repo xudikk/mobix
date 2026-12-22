@@ -14,6 +14,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private var channel: MethodChannel? = null
+    private val phone by lazy { Phone(this) }
+    private var videos: Videos? = null
 
     /** IP:PORT/CODE of a mobix:// link (the QR code of `mobix runserver --phone`, or `--usb`). */
     private fun address(intent: Intent?): String? = intent?.data?.let { u ->
@@ -28,11 +30,37 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         address(intent)?.let { channel?.invokeMethod("link", it) }
+        Notifications.route(this, intent)?.let { channel?.invokeMethod("route", it) }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        if (!phone.onActivityResult(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (!phone.onPermissions(requestCode)) super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    override fun onPause() {
+        videos?.pauseAll()
+        super.onPause()
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        videos?.closeAll()
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mobix/python")
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "mobix/phone").setMethodCallHandler(phone)
+        flutterEngine.platformViewsController.registry.registerViewFactory("mobix/webview", WebPageFactory(messenger))
+        val video = MethodChannel(messenger, "mobix/video")
+        videos = Videos(this, flutterEngine.renderer, video).also { video.setMethodCallHandler(it) }
+        channel = MethodChannel(messenger, "mobix/python")
         channel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 // The address of the app's Python: started here when the APK carries it.
@@ -52,6 +80,8 @@ class MainActivity : FlutterActivity() {
                     startActivity(Intent.createChooser(send, call.argument<String>("title")))
                     result.success(true)
                 }
+                // The screen of the notification that opened the app.
+                "launchRoute" -> result.success(Notifications.route(this, intent))
                 "device" -> result.success(android.os.Build.MODEL)
                 "saveAddress" -> {
                     getSharedPreferences("mobix", MODE_PRIVATE).edit().putString("address", call.arguments as String?).apply()

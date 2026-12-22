@@ -32,6 +32,13 @@ void main() {
     }
   });
 
+  test('bytes travel as bytes, not as a list of numbers', () {
+    final data = Uint8List.fromList(List.generate(70000, (i) => i % 256));
+    final body = frame(['f', 1, 0, data]);
+    expect(body.length, lessThan(70020));
+    expect((decode(Uint8List.sublistView(body, 4)) as List)[3], data);
+  });
+
   test('addresses with and without the pairing code', () {
     var e = Endpoint.parse('192.168.1.20:8550/k3m9qxa2fd');
     expect([e.host, e.port, e.token], ['192.168.1.20', 8550, 'k3m9qxa2fd']);

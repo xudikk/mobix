@@ -11,6 +11,7 @@ import 'build.dart';
 import 'more.dart';
 import 'node.dart';
 import 'parse.dart';
+import 'phone.dart';
 import 'remote_assets.dart';
 import 'theme.dart';
 import 'wire.dart';
@@ -65,6 +66,12 @@ Future<Connection> connect(String server,
       await Future.delayed(Duration(milliseconds: attempt < 100 ? 20 : 100));
     }
   }
+  String? route;            // the screen of the notification that opened the app
+  if (Platform.isAndroid) {
+    try {
+      route = await const MethodChannel('mobix/python').invokeMethod<String>('launchRoute');
+    } catch (_) {}
+  }
   final view = PlatformDispatcher.instance.views.first;
   final b = PlatformDispatcher.instance.platformBrightness;
   conn.send([
@@ -79,6 +86,8 @@ Future<Connection> connect(String server,
       'remote': remote,
       'token': ?token,
       'device': ?device,
+      'route': ?route,
+      'phone': true,          // understands ["c", 1, "phone", ...] (0.9)
     }
   ]);
   return conn;
@@ -184,6 +193,7 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
       widget.onClosed();
     };
     if (widget.connection.closed) WidgetsBinding.instance.addPostFrameCallback((_) => widget.onClosed());
+    openRoute = (route) => store.page?.fire('open_route', route);
     remoteAssets = widget.connection.remote ? RemoteAssets(widget.connection.send) : null;
     store.addListener(_pageDefined);
   }
@@ -210,7 +220,11 @@ class _MobixClientState extends State<MobixClient> with WidgetsBindingObserver {
         if (node?.type == 'window') {
           widget.window.method(msg[2] as String);
         } else if (node?.type == 'page') {
-          pageMethod(msg[2] as String, args);
+          if (msg[2] == 'phone') {
+            phoneRequest(args, remote: widget.connection.remote, send: widget.connection.send);
+          } else {
+            pageMethod(msg[2] as String, args);
+          }
         } else {
           node?.invoke(msg[2] as String, args);
         }

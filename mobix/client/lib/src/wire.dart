@@ -171,6 +171,10 @@ class _Writer {
         _u32(s.length);
       }
       b.add(s);
+    } else if (v is Uint8List) {
+      _u8(0xc6);
+      _u32(v.length);
+      b.add(v);
     } else if (v is List) {
       if (v.length < 16) {
         _u8(0x90 | v.length);

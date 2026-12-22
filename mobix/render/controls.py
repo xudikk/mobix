@@ -221,6 +221,52 @@ class TimePicker(Control):
     _args = ("value",)
 
 
+# ------------------------------------------------------------------ web pages and video
+class WebView(Control):
+    """A web page inside the screen: ``WebView("https://example.com", height=500)``, or your own ``html=``.
+
+    Only https. ``allowed_hosts=["example.com"]`` keeps the person on those sites; ``javascript=False`` switches
+    scripts off. Events carry the address in ``e.data``: ``on_load``, ``on_url_change``, ``on_blocked``; ``on_error``
+    carries the reason. The page has no way into the app.
+    """
+    _type = "webview"
+    _args = ("url",)
+
+    def load(self, url: str) -> None:
+        self.html = None
+        self.url = url
+
+    def reload(self) -> None:
+        self._invoke("reload")
+
+    def go_back(self) -> None:
+        self._invoke("back")
+
+
+class Video(Control):
+    """A video with controls: ``Video("https://.../film.mp4")`` or ``Video("clips/intro.mp4")`` from assets/.
+
+    mp4, webm and HLS (.m3u8), as far as the phone plays them. ``autoplay``, ``loop``, ``muted``, ``controls=False``,
+    ``poster`` (a picture shown before it starts), ``aspect_ratio``. Events: ``on_load`` (length in seconds),
+    ``on_change`` (playing or not), ``on_end``, ``on_error``.
+    """
+    _type = "video"
+    _args = ("src",)
+
+    def play(self) -> None:
+        self._invoke("play")
+
+    def pause(self) -> None:
+        self._invoke("pause")
+
+    def seek(self, seconds: float) -> None:
+        self._invoke("seek", {"to": seconds})
+
+    def set_volume(self, volume: float) -> None:
+        """0 (silent) to 1."""
+        self._invoke("volume", {"to": max(0.0, min(1.0, float(volume)))})
+
+
 # ------------------------------------------------------------------ helpers used by the canvas module
 class Canvas(Control):
     _type = "canvas"

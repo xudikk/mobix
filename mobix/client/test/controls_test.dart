@@ -1,10 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobix_client/src/app.dart';
 import 'package:mobix_client/src/build.dart';
+import 'package:mobix_client/src/media.dart';
 import 'package:mobix_client/src/more.dart';
 import 'package:mobix_client/src/node.dart';
+import 'package:mobix_client/src/phone.dart';
 import 'package:mobix_client/src/window.dart';
 import 'package:mobix_client/src/wire.dart';
 
@@ -123,5 +127,40 @@ void main() {
   test('only web, mail, phone and map links open', () async {
     expect(await openUrl('javascript:alert(1)'), isFalse);
     expect(await openUrl('file:///etc/passwd'), isFalse);
+  });
+
+  testWidgets('a web page and a video take their place in a screen that scrolls', (t) async {
+    final (store, _) = await draw(t, [
+      [10, 'column', {'controls': [Ref(11), Ref(12)]}],
+      [11, 'webview', {'url': 'https://example.com/', 'height': 200}],
+      [12, 'video', {'src': 'https://example.com/a.mp4', 'width': 320}],
+    ]);
+    expect(find.text('https://example.com/'), findsOneWidget);
+    expect(t.getSize(find.byType(WebViewNode)).height, 200);
+    expect(t.getSize(find.byType(VideoNode)), const Size(320, 180));      // 16:9 until the video says otherwise
+    store.applyPatch([], [[11, {'url': 'https://example.com/two'}]], []);
+    await t.pump();
+    expect(find.text('https://example.com/two'), findsOneWidget);
+  });
+
+  test('how far a video is', () {
+    expect([clock(0), clock(61999), clock(3723000)], ['0:00', '1:01', '1:02:03']);
+  });
+
+  test('picked files go to the computer in pieces, then the copy on the phone is deleted', () async {
+    final dir = Directory.systemTemp.createTempSync('mobix-test');
+    final f = File('${dir.path}/a.bin')..writeAsBytesSync(List.filled(2500000, 7));
+    final sent = [];
+    final out = await sendFiles(5, [{'path': f.path, 'name': 'a.bin', 'size': 2500000}], sent.add);
+    expect([for (final m in sent) (m[1], m[2], (m[3] as List).length)], [(5, 0, 1048576), (5, 0, 1048576), (5, 0, 402848)]);
+    expect(out, [{'path': null, 'name': 'a.bin', 'size': 2500000}]);
+    expect(dir.existsSync(), isFalse);
+  });
+
+  test('a phone question on a computer is answered, not lost', () async {
+    final sent = [];
+    await phoneRequest({'call': 3, 'method': 'location', 'args': {}}, remote: false, send: sent.add);
+    expect(sent.single[3]['call'], 3);
+    expect(sent.single[3]['error'], 'unsupported');
   });
 }

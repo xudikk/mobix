@@ -53,13 +53,14 @@ DEFAULTS: dict[str, Any] = {
     "MOTION": True,          # entrance animations (ui.Appear, ui.Stagger)
     # Dev preview: a phone-shaped window ("pixel7", "iphone15", "small", "fold" or "none")
     "PREVIEW_DEVICE": "pixel7",
+    "PREVIEW_LOCATION": (41.3111, 69.2797),   # request.get_location() in the preview window (Tashkent)
     "ADMIN_PORT": 8000,     # mobix runserver / mobix admin: http://127.0.0.1:8000/admin/
     "PREVIEW_WIDTH": 412,   # used only with PREVIEW_DEVICE = "none"
     "PREVIEW_HEIGHT": 892,
     # Extra pip requirements bundled into the APK
     "REQUIREMENTS": [],
     # Android
-    "ANDROID_PERMISSIONS": [],
+    "ANDROID_PERMISSIONS": [],   # "location", "notifications", or full names like "android.permission.VIBRATE"
     "SIGNING_KEY_ALIAS": "upload",
 }
 

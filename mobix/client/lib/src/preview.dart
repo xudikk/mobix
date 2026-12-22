@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'phone.dart';
 import 'window.dart';
 
 const _python = MethodChannel('mobix/python');
@@ -84,6 +85,7 @@ class _PreviewAppState extends State<PreviewApp> with WidgetsBindingObserver {
     // A QR code scanned while the app is already open.
     _python.setMethodCallHandler((call) async {
       if (call.method == 'link' && call.arguments is String) _open(call.arguments as String);
+      await androidCall(call);
     });
     _start();
   }

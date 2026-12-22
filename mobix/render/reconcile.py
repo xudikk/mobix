@@ -20,6 +20,7 @@ KEPT = frozenset("""
     transparentpointer shimmer rotation scale gesturedetector text icon image circleavatar progressbar
     progressring button filledbutton filledtonalbutton outlinedbutton textbutton iconbutton fab chip
     textfield switch checkbox slider listtile appbar navigationbar bottomappbar pagelet badge radio radiogroup
+    webview video
 """.split())
 
 # A text field may only stand in for the same question: "Name" never turns into "Password".

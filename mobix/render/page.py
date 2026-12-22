@@ -144,6 +144,12 @@ class Session:
         self.page.platform = hello.get("platform", "linux")
         self.page.web = bool(hello.get("web"))
         self.remote = bool(hello.get("remote"))   # a phone over Wi-Fi: it can't read this computer's files
+        self._phone_ok = bool(hello.get("phone"))
+        self._calls: dict[int, tuple[Callable[[Any], None], Callable[[str, str], None]]] = {}   # asked, not answered
+        self._incoming: dict[tuple[int, int], Any] = {}     # files on their way from a phone over Wi-Fi
+        self._next_call = 1
+        route = hello.get("route")
+        self.launch_route = route if isinstance(route, str) and route.startswith("/") else None
         self.page._defs_pending = True
 
     # ---------------------------------------------------------------- changes
@@ -324,10 +330,67 @@ class Session:
             self._executor.shutdown(wait=False, cancel_futures=True)
             self._executor = None
 
+    # ---------------------------------------------------------------- the phone's camera, files, location...
+    def ask_phone(self, method: str, args: dict, done: Callable[[Any], None], error: Callable[[str, str], None]) -> None:
+        """Ask Android something; the answer comes back as a "phone_result" event."""
+        if not self._phone_ok:
+            return error("unsupported", "")
+        call = self._next_call
+        self._next_call += 1
+        self._calls[call] = (done, error)
+        self.invoke(self.page, "phone", {"call": call, "method": method, "args": args})
+
+    MAX_FILE = 200 * 1024 * 1024       # from a phone over Wi-Fi, while developing
+
+    def _file_part(self, call: int, index: int, part: bytes) -> None:
+        import tempfile
+
+        if call not in self._calls or not isinstance(part, bytes):
+            return                      # nobody asked for it
+        out = self._incoming.get((call, index))
+        if out is None:
+            out = self._incoming[call, index] = tempfile.NamedTemporaryFile(prefix="mobix-", delete=False)
+        if out.tell() + len(part) <= self.MAX_FILE:
+            out.write(part)
+        else:
+            self._calls.pop(call)[1]("failed", "The file is over 200 MB")
+
+    def _phone_result(self, data: dict) -> None:
+        import os
+
+        call = data.get("call")
+        parts = {k[1]: self._incoming.pop(k) for k in [k for k in self._incoming if k[0] == call]}
+        for f in parts.values():
+            f.close()
+        waiting = self._calls.pop(call, None)
+        if waiting is None:
+            return
+        done, error = waiting
+        if data.get("error"):
+            return self.call(error, str(data["error"]), str(data.get("message") or ""))
+        value = data.get("value")
+        if isinstance(value, list) and self.remote:
+            for i, item in enumerate(value):
+                if isinstance(item, dict) and i in parts:
+                    # Named like on the phone, in a folder of its own.
+                    folder = parts[i].name + ".d"
+                    os.mkdir(folder)
+                    name = os.path.basename(str(item.get("name") or "file").replace("\\", "/")).lstrip(".") or "file"
+                    if os.name == "nt":
+                        name = "".join("_" if c in '<>:"|?*' or ord(c) < 32 else c for c in name)
+                    item["path"] = os.path.join(folder, name)
+                    os.replace(parts[i].name, item["path"])
+        self.call(done, value)
+
     # ---------------------------------------------------------------- events
     def handle(self, msg: list) -> None:
         kind = msg[0]
-        if kind == "e":
+        if kind == "f" and len(msg) > 3:
+            self._file_part(msg[1], msg[2], msg[3])
+        elif kind == "e" and msg[1] == 1 and msg[2] == "phone_result" and isinstance(msg[3], dict):
+            self._phone_result(msg[3])
+            self.flush()
+        elif kind == "e":
             _, cid, name, data = msg
             control = self.nodes.get(cid)
             if control is None:
@@ -353,6 +416,11 @@ class Session:
             return None
         base = os.path.realpath(getattr(self.page, "assets_dir", None) or "assets")
         path = os.path.realpath(os.path.join(base, src.lstrip("/\\")))
+        if os.path.isabs(src):             # a photo the app keeps: PhoneFile.save()
+            from ..phone import media_dir
+            media = str(media_dir())
+            if os.path.realpath(src).startswith(media + os.sep):
+                base, path = media, os.path.realpath(src)
         try:
             inside = os.path.commonpath([base, path]) == base
         except ValueError:                 # Windows: another drive (C: vs D:) is never inside

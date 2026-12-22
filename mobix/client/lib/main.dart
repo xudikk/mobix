@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'src/app.dart';
 import 'src/parse.dart';
+import 'src/phone.dart';
 import 'src/preview.dart';
 import 'src/window.dart';
 
@@ -31,6 +32,7 @@ Future<void> main(List<String> args) async {
       runApp(const PreviewApp());     // Mobix Preview: ask which computer to connect to
       return;
     }
+    _python.setMethodCallHandler(androidCall);
     server = own;                     // the app's own Python, started inside this app
   }
   if (Platform.environment['MOBIX_PREVIEW'] == '1') {     // Mobix Preview in a window, to work on it

@@ -87,6 +87,7 @@ class MobixApp:
         p = self.page
         p.title = settings.APP_NAME
         p.on_view_pop = self._on_view_pop
+        p.on_open_route = self._on_open_route
         object.__setattr__(p, "_mobix_on_error", self.handler_failed)   # a button's handler raised (native renderer)
         self.setup_theme()
         if self.dev and p.window is not None and not getattr(p, "web", False):
@@ -137,6 +138,11 @@ class MobixApp:
             return
         # MOBIX_START_ROUTE opens another screen first (handy for screenshots and while you design one)
         self.navigate(os.environ.get("MOBIX_START_ROUTE") or settings.INITIAL_ROUTE, replace=True)
+        session = getattr(self.page, "_session", None)
+        route = getattr(session, "launch_route", None)
+        if route and route != settings.INITIAL_ROUTE:      # opened by a tap on a notification
+            session.launch_route = None
+            self.navigate(route)
 
     # ------------------------------------------------------------- rendering
     def build(self, url: str, can_go_back: bool | None = None) -> tuple[Request, ft.View]:
@@ -434,6 +440,12 @@ class MobixApp:
 
     def toast(self, message: str) -> None:
         self.page.show_dialog(ft.SnackBar(ft.Text(message), duration=1500))
+
+    def _on_open_route(self, e: Any) -> None:
+        """A notification was tapped while the app was open."""
+        route = getattr(e, "data", None)
+        if isinstance(route, str) and route.startswith("/") and (not self.stack or self.stack[-1][0].url != route):
+            self.navigate(route)
 
     def _on_view_pop(self, e: Any = None) -> None:
         self.back()
