@@ -44,7 +44,7 @@ BACKGROUND_SYNC = ["android.permission.ACCESS_NETWORK_STATE", "android.permissio
 
 
 def android_permissions(names: Any = None) -> list[str]:
-    """ANDROID_PERMISSIONS with the short names written out, and what SYNC_BACKGROUND needs."""
+    """ANDROID_PERMISSIONS with the short names written out, and what SYNC_BACKGROUND and PUSH_URL need."""
     out: list[str] = []
     for name in settings.ANDROID_PERMISSIONS if names is None else names:
         full = PERMISSIONS.get(name) or ([name] if "." in name else None)
@@ -54,6 +54,8 @@ def android_permissions(names: Any = None) -> list[str]:
         out += [p for p in full if p not in out]
     if names is None and settings.SYNC_BACKGROUND:
         out += [p for p in BACKGROUND_SYNC if p not in out]
+    if names is None and settings.PUSH_URL:
+        out += [p for p in PERMISSIONS["notifications"] if p not in out]
     return out
 
 
@@ -71,7 +73,7 @@ def missing_permissions(project: Path) -> list[str]:
 
 
 class PhoneError(Exception):
-    """``code``: denied, denied_forever, undeclared, off, timeout, no_camera, unsupported, too_big or failed."""
+    """``code``: denied, denied_forever, undeclared, off, timeout, no_camera, unsupported, no_push, too_big or failed."""
 
     def __init__(self, code: str, detail: str = "") -> None:
         self.code, self.detail = code, detail
@@ -82,6 +84,9 @@ class PhoneError(Exception):
         """For the person using the app, in their language."""
         if self.code == "undeclared":       # for the developer
             return f'Add "{self.detail}" to ANDROID_PERMISSIONS in settings.py and build again.'
+        if self.code == "no_push":
+            return ("Push notifications work in an app made with 'mobix build', with PUSH_URL in settings.py and "
+                    "google-services.json next to manage.py.")
         what = {"location": gettext("location"), "notifications": gettext("notifications"),
                 "camera": gettext("camera")}.get(self.detail, self.detail)
         text = {
@@ -178,7 +183,11 @@ def ask(request: Any, method: str, args: dict[str, Any], done: Callable[[Any], N
         app.background(lambda: preview(request, args), done,
                        lambda exc: failed(exc if isinstance(exc, PhoneError) else PhoneError("failed", str(exc))))
     else:
-        done(preview(request, args))
+        try:
+            value = preview(request, args)
+        except PhoneError as exc:
+            return failed(exc)
+        done(value)
 
 
 def as_files(value: Any) -> list[PhoneFile]:
@@ -323,9 +332,14 @@ def _preview_cancel(request: Any, args: dict[str, Any]) -> bool:
     return True
 
 
+def _preview_push(request: Any, args: dict[str, Any]) -> str:
+    raise PhoneError("no_push")
+
+
 PREVIEW: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
     "camera": _preview_camera, "pick": _preview_pick, "location": _preview_location, "notify": _preview_notify,
     "cancel_notification": _preview_cancel, "app_settings": lambda request, args: True,
+    "push_register": _preview_push, "push_unregister": lambda request, args: True,
 }
 
 __all__ = ["PhoneFile", "Location", "PhoneError", "android_permissions", "media_dir", "PERMISSIONS"]

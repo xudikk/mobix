@@ -135,7 +135,7 @@ def _zip_tree(z: zipfile.ZipFile, src: Path, arc: str, skip: set[str] | None = N
         if any(part in EXCLUDE or part in (skip or ()) for part in rel.parts):
             continue
         if f.is_file() and not f.name.endswith((".pyc", ".jks", ".keystore", ".before-migrate")) \
-                and not f.name.startswith("db.sqlite3") and f.name != "mobix-schema.json":
+                and not f.name.startswith("db.sqlite3") and f.name not in ("mobix-schema.json", "google-services.json"):
             z.write(f, f"{arc}/{rel.as_posix()}" if arc else rel.as_posix())
 
 
@@ -177,7 +177,7 @@ def stage_app(project: Path, client: Path, out: Path | None = None) -> None:
         _zip_tree(z, project, "")
         if not (project / "main.py").exists():
             z.writestr("main.py", main)
-        _zip_tree(z, runtime, "mobix", skip={"templates", "client", "fonts", "webadmin.py", "build.py"})
+        _zip_tree(z, runtime, "mobix", skip={"templates", "client", "fonts", "contrib", "webadmin.py", "build.py"})
         _zip_tree(z, work, "site-packages", skip={".mobix-packages"})
 
 
@@ -254,6 +254,7 @@ def stage_permissions(client: Path) -> None:
     folder = client / "android" / "app" / "src" / "release"
     folder.mkdir(parents=True, exist_ok=True)
     rows = "".join(f'    <uses-permission android:name="{p}"/>\n' for p in _permissions_checked(android_permissions()))
+    rows += PUSH_MANIFEST if settings.PUSH_URL else ""
     (folder / "AndroidManifest.xml").write_text(
         f'<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n{rows}</manifest>\n', encoding="utf-8")
 
@@ -265,6 +266,68 @@ def _permissions_checked(names: list[str]) -> list[str]:
         if not re.fullmatch(r"[A-Za-z][\w.]*", p):
             raise BuildError(f"ANDROID_PERMISSIONS: {p!r} is not a permission's name.")
     return names
+
+
+# ----------------------------------------------------------------------------- push notifications
+
+# Firebase starts nothing by itself: the phone gets its address in push.register(), after the person agreed.
+PUSH_MANIFEST = """    <application>
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false"/>
+        <meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true"/>
+        <service android:name="uz.neocoder.mobix_client.PushService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT"/></intent-filter>
+        </service>
+    </application>
+"""
+
+
+def push_values(project: Path) -> dict[str, str]:
+    """What the Firebase library needs, from google-services.json. Empty when PUSH_URL is not set."""
+    if not settings.PUSH_URL:
+        return {}
+    f = project / "google-services.json"
+    if not f.exists():
+        raise BuildError("PUSH_URL is set, but google-services.json is missing next to manage.py. Download it in the "
+                         f"Firebase console (Project settings, your Android app {settings.APP_ID}), or empty PUSH_URL.")
+    try:
+        data = json.loads(f.read_text(encoding="utf-8-sig"))
+        clients = {c["client_info"]["android_client_info"]["package_name"]: c for c in data["client"]
+                   if "android_client_info" in c["client_info"]}
+        if settings.APP_ID not in clients:
+            raise BuildError(f"google-services.json is for {', '.join(clients) or 'no Android app'}, not for APP_ID "
+                             f"{settings.APP_ID}. Add an Android app with that name in the Firebase console.")
+        mine = clients[settings.APP_ID]
+        return {"google_app_id": str(mine["client_info"]["mobilesdk_app_id"]),
+                "google_api_key": str(mine["api_key"][0]["current_key"]),
+                "gcm_defaultSenderId": str(data["project_info"]["project_number"]),
+                "project_id": str(data["project_info"]["project_id"])}
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise BuildError(f"google-services.json can't be read ({type(exc).__name__}: {exc}). Download it again.") from exc
+
+
+def server_keys(project: Path) -> list[str]:
+    """Firebase's key for your server, left in the app's folder: whoever has the APK could send in your name."""
+    found = []
+    for f in project.rglob("*.json"):
+        rel = f.relative_to(project)
+        if not EXCLUDE.intersection(rel.parts) and f.stat().st_size < 20_000 \
+                and '"private_key"' in f.read_text(encoding="utf-8", errors="ignore"):
+            found.append(rel.as_posix())
+    return sorted(found)
+
+
+def stage_push(project: Path, client: Path) -> bool:
+    """The values of google-services.json as Android resources. True: this app gets the Firebase library."""
+    from xml.sax.saxutils import escape
+
+    values = push_values(project)
+    f = client / "android" / "app" / "src" / "main" / "res" / "values" / "mobix_push.xml"
+    f.unlink(missing_ok=True)
+    if values:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        rows = "".join(f'    <string name="{k}" translatable="false">{escape(v)}</string>\n' for k, v in values.items())
+        f.write_text(f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n{rows}</resources>\n', encoding="utf-8")
+    return bool(values)
 
 
 # ----------------------------------------------------------------------------- the C bridge
@@ -324,13 +387,15 @@ def shell_parts(archs: list[str], universal: bool) -> dict[str, Any]:
     from .phone import android_permissions
     from .toolchain import FLUTTER_VERSION
 
-    icon = app_icon(Path(os.environ.get("MOBIX_PROJECT_DIR") or os.getcwd()))
-
+    project = Path(os.environ.get("MOBIX_PROJECT_DIR") or os.getcwd())
+    icon = app_icon(project)
+    push = push_values(project)
     return {"mobix": __version__, "client": _tree_files(client_source()), "flutter": FLUTTER_VERSION,
             "python": PYTHON_VERSION, "stdlib_skip": sorted(STDLIB_SKIP), "archs": archs, "universal": universal,
             "id": settings.APP_ID, "name": settings.APP_NAME, "version": str(settings.VERSION),
             "build": int(settings.BUILD_NUMBER), "format": 4, "permissions": android_permissions(),
-            "icon": hashlib.sha1(icon.read_bytes()).hexdigest() if icon else ""}
+            "icon": hashlib.sha1(icon.read_bytes()).hexdigest() if icon else "",
+            "push": hashlib.sha1(json.dumps(push).encode()).hexdigest() if push else ""}
 
 
 def shell_key(archs: list[str], universal: bool) -> str:
@@ -524,6 +589,11 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
     started = time.monotonic()
     if target not in ("apk", "aab"):
         raise BuildError(f"Unknown target '{target}'. Use 'apk' or 'aab'.")
+    push_values(project)            # says what is missing before anything is downloaded
+    keys = server_keys(project)
+    if keys:
+        raise BuildError(f"{', '.join(keys)} is a private key for your server. Everything in an APK can be read: move it "
+                         "out of the app's folder.")
     wanted = archs or ["arm64-v8a"]
     if "armeabi-v7a" in wanted:
         print("  armeabi-v7a (old 32-bit phones) is left out: Python's official Android build has no 32-bit ARM.")
@@ -604,6 +674,7 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
                     ignore=shutil.ignore_patterns("build", ".dart_tool", "jniLibs", "assets", "python"))
     stage_icon(project, client)
     stage_permissions(client)
+    push = stage_push(project, client)
     for abi in archs:
         stage_python(client, abi)
         bridge = bridges[abi]
@@ -618,6 +689,7 @@ def build_native(project: Path, target: str = "apk", archs: list[str] | None = N
            "--build-name", str(settings.VERSION), "--build-number", str(int(settings.BUILD_NUMBER)),
            "--android-project-arg", f"mobixAppId={settings.APP_ID}",
            "--android-project-arg", f"mobixAppName={settings.APP_NAME}",
+           "--android-project-arg", f"mobixPush={'true' if push else 'false'}",
            "--android-project-arg", f"mobixPrebuiltBridge={'true' if prebuilt else 'false'}",
            "--android-project-arg", f"mobixNoNdk={'false' if need_ndk or not (tools and signing) else 'true'}"]
     if target == "apk" and len(archs) > 1 and not universal:

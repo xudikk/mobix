@@ -16,6 +16,7 @@ The public API is small on purpose:
 * ``mobix.db``        models and queries over SQLite
 * ``mobix.migrations``  rename, remove and convert fields without losing data
 * ``mobix.sync``      keep models in step with a Django / REST server, offline too
+* ``mobix.push``      notifications from your server, also while the app is closed
 * ``mobix.ui``        every Flutter widget (via Flet) plus themed components, charts and motion
 * ``mobix.theme``     the design system: THEME = "clean" | "material" | "soft" | "glass"
 * ``mobix.forms``     forms with validation (and ModelForm)
@@ -53,7 +54,7 @@ __all__ = [
 
 def __getattr__(name: str):
     # auth and admin are imported on first use so apps without accounts stay light
-    if name in ("auth", "admin", "http", "storage", "i18n", "theme", "migrations", "sync"):
+    if name in ("auth", "admin", "http", "storage", "i18n", "theme", "migrations", "sync", "push"):
         import importlib
 
         return importlib.import_module(f"mobix.{name}")

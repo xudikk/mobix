@@ -627,6 +627,9 @@ def run(dev: bool | None = None) -> None:
             close = getattr(getattr(page, "_session", None), "add_close_hook", None)
             if close is not None:
                 close(stop)
+        if settings.PUSH_URL and app.broken is None:
+            from . import push
+            push.start(app)
 
     mode = os.environ.get("MOBIX_VIEW", "window")
     port = int(os.environ.get("MOBIX_PORT", "0"))

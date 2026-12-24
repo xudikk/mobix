@@ -518,6 +518,15 @@ def cmd_check(args: argparse.Namespace) -> int:
         issues.append("PASSWORD_MIN_LENGTH is below 8.")
     if int(settings.SESSION_DAYS) > 90:
         notes.append("SESSION_DAYS is over 90: logins stay valid a long time.")
+    from .build import BuildError
+    from .build_native import push_values, server_keys
+
+    try:
+        push_values(project)
+    except BuildError as exc:
+        issues.append(str(exc))
+    for name in server_keys(project):
+        issues.append(f"{name} is a private key for your server: move it out of the app's folder.")
     if settings.SYNC_BACKGROUND and not settings.SYNC_URL:
         issues.append("SYNC_BACKGROUND is on, but SYNC_URL is empty: there is no server to sync with.")
     if settings.SYNC_BACKGROUND and int(settings.SYNC_BACKGROUND_EVERY) < 900:

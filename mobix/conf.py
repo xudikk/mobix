@@ -39,6 +39,8 @@ DEFAULTS: dict[str, Any] = {
     # Also while the app is closed (Android decides the exact moment); every how many seconds, 900 at least
     "SYNC_BACKGROUND": False,
     "SYNC_BACKGROUND_EVERY": 3600,
+    # Push notifications (mobix.push): where your server takes the phones' addresses, "https://example.com/api/push/"
+    "PUSH_URL": "",
     # Accounts (mobix.auth). LOGIN_ROUTE / LOGIN_REDIRECT take a route name or a URL.
     "LOGIN_ROUTE": "login",
     "LOGIN_REDIRECT": "/",
