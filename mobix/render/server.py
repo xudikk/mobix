@@ -273,11 +273,26 @@ async def _answer_http(writer: asyncio.StreamWriter, method: str, path: str, hos
     await writer.drain()
 
 
+async def _answer_job(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, token: str | None,
+                      job: Callable[[str], str]) -> None:
+    """Android woke the app without a screen (SyncJob.kt) and asks for work: "JOB <code> <what>", one word back."""
+    line = (await asyncio.wait_for(reader.readline(), HELLO_TIMEOUT)).decode("ascii", "replace").split()
+    if len(line) != 2 or not token_ok(token, {"token": line[0]}):
+        return
+    try:
+        answer = await asyncio.to_thread(job, line[1])
+    except Exception:
+        log.exception("Work in the background failed")
+        answer = "done"
+    writer.write(answer.encode() + b"\n")
+    await writer.drain()
+
+
 async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: str,
                  launch: bool, ready: Callable[[int], None] | None, stay: bool = False,
                  token: str | None = None, prepare: Callable[[], Any] | None = None,
                  watch_phones: Callable[[str, str, str], None] | None = None, browser: str | None = None,
-                 size: tuple[int, int] = (460, 960)) -> None:
+                 size: tuple[int, int] = (460, 960), job: Callable[[str], str] | None = None) -> None:
     loop = asyncio.get_running_loop()
     done = loop.create_future()
     tasks: list[asyncio.Task] = []
@@ -312,6 +327,8 @@ async def _serve(main: Callable[[Page], Any], host: str, port: int, assets_dir: 
         try:
             try:
                 first = await asyncio.wait_for(reader.readexactly(4), HELLO_TIMEOUT)
+                if job is not None and first == b"JOB ":        # as a length it would be far over MAX_MESSAGE
+                    return await _answer_job(reader, writer, token, job)
                 if (stay or page is not None) and first in (b"GET ", b"HEAD"):
                     head = await _read_head(reader, first)
                     if head is None:
@@ -505,7 +522,8 @@ def _write_open(writer: asyncio.StreamWriter, data: bytes) -> None:
 def run(main: Callable[[Page], Any], view: Any = None, port: int = 0, host: str | None = None,
         assets_dir: str = "assets", ready: Callable[[int], None] | None = None, phones: bool = False,
         prepare: Callable[[], Any] | None = None, watch_phones: Callable[[str, str, str], None] | None = None,
-        browser: str | None = None, size: tuple[int, int] = (460, 960), **_: Any) -> None:
+        browser: str | None = None, size: tuple[int, int] = (460, 960), job: Callable[[str], str] | None = None,
+        **_: Any) -> None:
     """Start the app: listen, open the client window and serve it until it closes.
 
     ``phones=True`` (``mobix runserver --phone``) also serves Mobix Preview on phones in the
@@ -513,7 +531,7 @@ def run(main: Callable[[Page], Any], view: Any = None, port: int = 0, host: str 
 
     When Mobix's own window can't start, the same client opens in a browser window. ``browser``
     skips the own window: "" because it was asked for (``--web``), or the reason to print.
-    ``size`` is how big that window starts.
+    ``size`` is how big that window starts. ``job`` does what Android asks for while no screen is open.
     """
     launch = os.environ.get("MOBIX_NO_LAUNCH") != "1" and (not phones or os.environ.get("MOBIX_WINDOW", "1") == "1")
     # Every client shows a secret first: the window gets it from here, an APK from its own
@@ -522,7 +540,8 @@ def run(main: Callable[[Page], Any], view: Any = None, port: int = 0, host: str 
     token = os.environ.get("MOBIX_TOKEN") or new_token()
     try:
         asyncio.run(_serve(main, host or "127.0.0.1", port, assets_dir, launch, ready, stay=phones,
-                           token=token, prepare=prepare, watch_phones=watch_phones, browser=browser, size=size))
+                           token=token, prepare=prepare, watch_phones=watch_phones, browser=browser, size=size,
+                           job=job))
     except KeyboardInterrupt:
         pass
 

@@ -518,6 +518,10 @@ def cmd_check(args: argparse.Namespace) -> int:
         issues.append("PASSWORD_MIN_LENGTH is below 8.")
     if int(settings.SESSION_DAYS) > 90:
         notes.append("SESSION_DAYS is over 90: logins stay valid a long time.")
+    if settings.SYNC_BACKGROUND and not settings.SYNC_URL:
+        issues.append("SYNC_BACKGROUND is on, but SYNC_URL is empty: there is no server to sync with.")
+    if settings.SYNC_BACKGROUND and int(settings.SYNC_BACKGROUND_EVERY) < 900:
+        notes.append("SYNC_BACKGROUND_EVERY is below 900: Android syncs a closed app every 15 minutes at most.")
     from .phone import android_permissions, missing_permissions
 
     try:

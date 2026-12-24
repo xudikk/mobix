@@ -20,6 +20,9 @@ speaks the same: GET a list, POST, PATCH ``notes/5/`` and DELETE ``notes/5/`` wi
 Two people change the same record: only the fields each one touched are sent, so both edits stay. For the
 same field the one that arrives last wins.
 
+``SYNC_BACKGROUND = True`` in the settings goes on while the app is closed: Android starts the app's Python
+for a moment when there is a connection (SyncJob.kt), and tries again later when the server can't be reached.
+
 SQLite triggers write down every change, so ``save()``, ``update()``, ``bulk_create()``, deletes that
 cascade and raw SQL all count.
 """
@@ -41,7 +44,7 @@ from .i18n import gettext
 
 log = logging.getLogger("mobix")
 
-__all__ = ["register", "login", "logout", "run", "now", "status", "Result", "Status"]
+__all__ = ["register", "login", "logout", "run", "now", "status", "background", "Result", "Status"]
 
 CHANGES, MAP, STATE = "mobix_sync_changes", "mobix_sync_map", "mobix_sync_state"
 NEW, GONE = "+", "-"
@@ -701,6 +704,42 @@ def now(request: Any, then: Callable[[Result], Any] | None = None) -> None:
     request.background(run, then or (lambda result: request.refresh()))
 
 
+# --------------------------------------------------------------------------
+# While the app is closed
+# --------------------------------------------------------------------------
+
+MIN_BACKGROUND = 900                   # seconds; Android runs nothing more often than every 15 minutes
+
+
+def background(send_only: bool = False) -> str:
+    """One round for Android's job (SyncJob.kt), and what Android should do next.
+
+    "done": wait for the next time. "retry": no connection or the server is down, so try again, each time after a
+    longer pause. "off": SYNC_BACKGROUND is off in this version of the app, so plan nothing any more.
+    ``send_only``: the person has just left the app; without unsent changes the server is not asked.
+    """
+    if not (settings.SYNC_BACKGROUND and settings.SYNC_URL and _models()):
+        return "off"
+    if send_only and not _Worker._something_to_send():
+        return "done"
+    result = run()
+    if result.received and _worker is not None:       # the app is open after all
+        _worker._refresh()
+    log.info("sync in the background: %s, sent %s, received %s", result.state, result.sent, result.received)
+    return "retry" if result.state == "offline" else "done"
+
+
+def _plan_background(app: Any) -> None:
+    """Tell Android how often to sync while the app is closed (0: not at all, also when it was on before)."""
+    page = getattr(app, "page", None)
+    session = getattr(page, "_session", None)
+    if getattr(page, "platform", None) != "android" or not hasattr(session, "ask_phone"):
+        return
+    every = max(MIN_BACKGROUND, int(settings.SYNC_BACKGROUND_EVERY)) if settings.SYNC_BACKGROUND else 0
+    session.ask_phone("background_sync", {"every": every * 1000}, lambda planned: None,
+                      lambda code, detail: log.warning("SYNC_BACKGROUND: %s %s", code, detail) if every else None)
+
+
 class _Worker(threading.Thread):
     """Syncs at start, a second after a change, and every SYNC_EVERY seconds while the app is open."""
 
@@ -781,6 +820,7 @@ def start(app: Any) -> Callable[[], None]:
         _worker.start()
     worker = _worker
     worker.apps.append(app)
+    _plan_background(app)
 
     def stop() -> None:
         if app in worker.apps:

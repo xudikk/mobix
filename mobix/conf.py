@@ -36,6 +36,9 @@ DEFAULTS: dict[str, Any] = {
     # Server (mobix.sync): "https://example.com/api/"; every how many seconds it looks for news while the app is open
     "SYNC_URL": "",
     "SYNC_EVERY": 60,
+    # Also while the app is closed (Android decides the exact moment); every how many seconds, 900 at least
+    "SYNC_BACKGROUND": False,
+    "SYNC_BACKGROUND_EVERY": 3600,
     # Accounts (mobix.auth). LOGIN_ROUTE / LOGIN_REDIRECT take a route name or a URL.
     "LOGIN_ROUTE": "login",
     "LOGIN_REDIRECT": "/",

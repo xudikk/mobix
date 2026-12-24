@@ -39,10 +39,12 @@ PERMISSIONS = {
     "approximate_location": ["android.permission.ACCESS_COARSE_LOCATION"],
     "notifications": ["android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"],
 }
+# For SYNC_BACKGROUND: wait for a connection, and go on after a restart of the phone. Android asks nobody about these.
+BACKGROUND_SYNC = ["android.permission.ACCESS_NETWORK_STATE", "android.permission.RECEIVE_BOOT_COMPLETED"]
 
 
 def android_permissions(names: Any = None) -> list[str]:
-    """ANDROID_PERMISSIONS with the short names written out."""
+    """ANDROID_PERMISSIONS with the short names written out, and what SYNC_BACKGROUND needs."""
     out: list[str] = []
     for name in settings.ANDROID_PERMISSIONS if names is None else names:
         full = PERMISSIONS.get(name) or ([name] if "." in name else None)
@@ -50,6 +52,8 @@ def android_permissions(names: Any = None) -> list[str]:
             raise ValueError(f"ANDROID_PERMISSIONS: {name!r} is not known. Use {', '.join(PERMISSIONS)} or a full name "
                              "like 'android.permission.VIBRATE'.")
         out += [p for p in full if p not in out]
+    if names is None and settings.SYNC_BACKGROUND:
+        out += [p for p in BACKGROUND_SYNC if p not in out]
     return out
 
 

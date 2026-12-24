@@ -493,10 +493,13 @@ class MobixApp:
 
 
 _prepared: list | None = None
+_loaded = False         # the project's code could be loaded, the last time it was tried
 
 
 def load_code() -> list:
     """Import the project (settings, apps, models, urls), migrate the database, return urlpatterns."""
+    global _loaded
+    _loaded = False
     settings.reload()
     from . import i18n
     i18n.reset()
@@ -516,6 +519,7 @@ def load_code() -> list:
         from . import sync
         sync.setup()
     prune_admin()
+    _loaded = True
     return list(patterns)
 
 
@@ -527,6 +531,17 @@ def prepare() -> None:
     for name in ("mobix.components",):    # what the first screen will need
         if importlib.util.find_spec(name) is not None:
             importlib.import_module(name)
+
+
+def background_job(what: str) -> str:
+    """Android woke the app without a screen (SyncJob.kt). ``what``: "sync" or "send". See ``sync.background``."""
+    if not _loaded:             # an update that doesn't start: the next opening says what is wrong
+        return "done"
+    if "mobix.sync" not in sys.modules:
+        return "off"
+    from . import sync
+
+    return sync.background(send_only=what == "send")
 
 
 def material_theme(seed: str, dark: bool) -> ft.Theme:
@@ -625,6 +640,7 @@ def run(dev: bool | None = None) -> None:
             watch = watcher(port)
         ft.run(main, port=port, host=host, assets_dir=assets_dir, phones=mode == "phone",
                prepare=None if dev else prepare, watch_phones=watch, browser=os.environ.get("MOBIX_BROWSER"),
+               job=None if dev else background_job,
                size=_window_size() if dev else (460, 960))
         return
     view = ft.AppView.FLET_APP
