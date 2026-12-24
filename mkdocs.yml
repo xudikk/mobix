@@ -49,6 +49,8 @@ nav:
       - Data, forms, accounts, admin: guide/data.md
       - Camera, files, location, notifications: guide/phone.md
       - Sync with a server: guide/sync.md
+      - Push notifications: guide/push.md
+      - "Push: how and why": guide/push-design.md
       - Languages, network, storage: guide/more.md
       - Real-time (WebSocket): guide/realtime.md
       - Testing: guide/testing.md

@@ -49,6 +49,7 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 | Safe defaults            | scrypt password hashes, login throttling, parameterised SQL, `mobix check` |
 | Talking to a server      | `mobix.http`: HTTPS/JSON client; `request.background()` keeps the UI smooth |
 | Sync, offline too        | `@sync.register("notes/")` on a model: it stays in step with a Django REST server, and works without internet; `SYNC_BACKGROUND = True` also while the app is closed (new, see [Not yet](#what-works-today)) |
+| Push from your server    | `mobix.push` in the app, `mobix.contrib.push` on Django: `send(user, "Order ready", route="/orders/4")` (new, see [Not yet](#what-works-today)) |
 | The phone itself         | `request.take_photo()`, `pick_image()`, `pick_file()`, `get_location()`, `notify(..., at=...)` |
 | Web pages and video      | `ui.WebView(url)`, `ui.Video(src)`: the phone's own web view and player, no extra engine in the APK |
 | Live updates             | `mobix.realtime`: a WebSocket client that reconnects by itself; `room.listen(request, ...)` redraws the screen on each message (`mobix realtime` for a test server) |
@@ -552,9 +553,9 @@ Tested (`pytest`, more than 260 tests) and run for real:
 - in an Android emulator, on every push: location, the file picker, the camera app, a notification while the app is closed and a tap on it, a web page and a video to its end (no real phone yet)
 - sync against a real Django REST Framework server with two phones, and against a server that breaks off, refuses and answers nonsense
 
-Written, but not yet run on a phone or in an emulator: syncing while the app is closed (`SYNC_BACKGROUND`). Its Python side is tested in a process without a screen against a server that breaks off, refuses and is down; its Android side is only compiled.
+Written, but not yet run on a phone or in an emulator: syncing while the app is closed (`SYNC_BACKGROUND`). Its Python side is tested in a process without a screen against a server that breaks off, refuses and is down; its Android side is only compiled. The same goes for push notifications from a server (`mobix.push`, `mobix.contrib.push`): tested from a real Django server to a Firebase played by the tests, never yet with Google's own.
 
-Not yet: iOS, push notifications from a server.
+Not yet: iOS.
 
 ## Roadmap
 
@@ -567,7 +568,7 @@ Not yet: iOS, push notifications from a server.
 7. **0.7 – Own client**: Mobix draws with its own Flutter client and protocol instead of Flet, python.org's Python in the APK, Mobix Preview for phones, 4 packages instead of 55, smaller and lighter APKs.
 8. **0.8 – Preview and speed**: `runserver --phone` that connects or says why not, `--usb`, a first build that survives a broken download, refreshes that send only what changed, tabs, date and time pickers, Markdown, share and open links.
 9. **0.9 – Data and devices** (this): renaming and removing columns without losing data, camera, files, location and notifications, offline-first sync with a Django or REST backend, web pages and video in a screen, `build apk --install`.
-10. **Later**: push notifications from a server, iOS, the browser preview on the own client; Rust only where profiling shows computation is the bottleneck.
+10. **Later**: iOS, the browser preview on the own client; Rust only where profiling shows computation is the bottleneck.
 
 ## Compared with
 

@@ -61,7 +61,7 @@ request.notify("New price", route="/products/5")                            # a 
 request.cancel_notification(1)                                              # or all of them, without an id
 ```
 
-They are made on the phone itself: no server and no Google account. Planned ones survive a restart of the phone and an update of the app. While the phone sleeps Android may hold one back for some minutes. Some makers (Xiaomi, Huawei, Oppo) stop them for apps that are not allowed to start by themselves; the person can allow it in the phone's battery settings. Notifications *sent from a server* (push) are not part of Mobix yet.
+They are made on the phone itself: no server and no Google account. Planned ones survive a restart of the phone and an update of the app. While the phone sleeps Android may hold one back for some minutes. Some makers (Xiaomi, Huawei, Oppo) stop them for apps that are not allowed to start by themselves; the person can allow it in the phone's battery settings. For notifications *sent from a server* see [Push notifications](push.md).
 
 ## In the preview
 

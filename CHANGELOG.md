@@ -7,7 +7,14 @@
 - **`SYNC_BACKGROUND = True`** sends what was changed without internet as soon as there is a connection, and fetches news about every `SYNC_BACKGROUND_EVERY` seconds (an hour), also when the app is closed. Android's own JobScheduler does it: no service that keeps running, nothing new in the APK, longer and longer pauses while the server can't be reached. Off by default. Not yet run on a phone or in an emulator.
 - `mobix check` says when `SYNC_BACKGROUND` has no `SYNC_URL`, or asks for less than Android's 15 minutes.
 
-No new packages. Existing apps need no change.
+**Push notifications from your server**
+
+- **`mobix.push`** in the app and **`mobix.contrib.push`**, a small app for your Django server: `send(user, "Order ready", route="/orders/4")` reaches the person's phones through Firebase Cloud Messaging, and a tap opens that screen. Phones that uninstalled the app are forgotten, and a message sent twice is shown once.
+- Only apps with `PUSH_URL` and `google-services.json` get the Firebase library, and Firebase hears of a phone only after the person agreed.
+- `mobix build` and `mobix check` stop at a server's private key in the app's folder.
+- Not yet run against Google's Firebase or on a phone: that needs a Firebase project of your own. See [Push notifications](docs/guide/push.md).
+
+No new packages for apps. A server that sends push needs `cryptography`: `pip install "mobix[push]"`. Existing apps need no change.
 
 ## 0.10.0
 
