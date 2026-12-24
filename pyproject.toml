@@ -28,6 +28,8 @@ dependencies = [
 [project.optional-dependencies]
 # The old renderer: `mobix build apk --flet` and `mobix runserver --web --phone`.
 flet = ["flet[all]==1.1.4"]
+# On your Django server, to send push notifications (mobix.contrib.push).
+push = ["cryptography"]
 test = ["pytest>=8", "trove-classifiers", "djangorestframework"]   # a real server for the sync tests
 
 [project.scripts]
