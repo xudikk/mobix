@@ -48,6 +48,11 @@ class MainActivity : FlutterActivity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        super.onStop()
+        SyncJob.sendSoon(applicationContext)
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         videos?.closeAll()
         super.cleanUpFlutterEngine(flutterEngine)

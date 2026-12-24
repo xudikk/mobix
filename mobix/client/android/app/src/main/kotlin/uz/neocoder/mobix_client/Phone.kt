@@ -51,6 +51,7 @@ class Phone(private val activity: Activity) : MethodChannel.MethodCallHandler {
                     result.success(Notifications.show(activity, call.arguments()!!))
                 }
                 "cancel_notification" -> result.success(Notifications.cancel(activity, call.argument<Int>("id")))
+                "background_sync" -> result.success(SyncJob.plan(activity, call.argument<Number>("every")!!.toLong()))
                 "app_settings" -> {
                     activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.fromParts("package", activity.packageName, null)))
