@@ -19,12 +19,14 @@ class JournalTests(TestCase):
     def test_a_photo_without_a_position(self):
         import tempfile
 
-        with tempfile.NamedTemporaryFile(suffix=".jpg") as f, tempfile.TemporaryDirectory() as data:
+        with tempfile.TemporaryDirectory() as data:
             import os
 
+            taken = os.path.join(data, "taken.jpg")
+            open(taken, "wb").close()
             os.environ["MOBIX_DATA_DIR"] = data
             try:
-                self.page.phone_answers.update(camera=[PhoneFile(f.name, "photo.jpg")], location=PhoneError("denied"))
+                self.page.phone_answers.update(camera=[PhoneFile(taken, "photo.jpg")], location=PhoneError("denied"))
                 self.open("/").tap("Take a photo")
                 self.assertTrue(os.path.exists(Place.objects.first().photo))
             finally:

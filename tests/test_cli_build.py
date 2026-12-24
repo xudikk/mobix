@@ -117,6 +117,7 @@ def test_client_sources_ship_with_mobix():
 
 def test_keystore_password_never_written(project, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))       # Path.home() on Windows
     secret = "test-only-pass-123"
     monkeypatch.setenv("MOBIX_KEYSTORE_PASSWORD", secret)
     ks = create_keystore(project)

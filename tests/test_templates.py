@@ -132,14 +132,14 @@ def test_shop(make_project, fake_page):
     assert models.CartItem.objects.get(product=3).quantity == 1
 
 
-def test_chat(make_project, fake_page):
+def test_chat(make_project, fake_page, monkeypatch):
     path = make_project("chat")
     assert 'CHAT_API_URL = ""' in (path / "demo" / "settings.py").read_text()
     app = MobixApp(fake_page, dev=True)
     app.start()
     from chat import models, views
 
-    views.time.sleep = lambda s: None  # no waiting in tests
+    monkeypatch.setattr(views.time, "sleep", lambda s: None)  # no waiting in tests
     assert "Mobix Bot" in texts(fake_page.views[-1])          # the chats list, seeded
     app.navigate("chat", pk=1)                                 # the demo bot's chat
     field = find(fake_page.views[-1], ft.TextField)[0]
@@ -369,14 +369,14 @@ def test_todo_clear_done(make_project, fake_page):
     assert not models.Task.objects.filter(done=True).exists() and not errors_on(fake_page)
 
 
-def test_chat_bot_answers_any_message(make_project, fake_page):
+def test_chat_bot_answers_any_message(make_project, fake_page, monkeypatch):
     """0.7.2: _("You said: {text}", text=...) clashed with gettext's own argument: the bot failed on most messages."""
     make_project("chat")
     app = MobixApp(fake_page, dev=True)
     app.start()
     from chat import models, views
 
-    views.time.sleep = lambda s: None
+    monkeypatch.setattr(views.time, "sleep", lambda s: None)
     app.navigate("chat", pk=1)
     field = find(fake_page.views[-1], ft.TextField)[0]
     field.value = "the weather is nice"
