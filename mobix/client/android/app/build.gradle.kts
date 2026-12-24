@@ -66,6 +66,10 @@ android {
         sourceSets.getByName("release").manifest.srcFile("src/preview/AndroidManifest.xml")
     }
 
+    // Firebase only in apps with PUSH_URL (`mobix build` passes mobixPush=true).
+    sourceSets.getByName("main").java.srcDir(
+        if (project.findProperty("mobixPush") == "true") "src/push/kotlin" else "src/nopush/kotlin")
+
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName(if (keystore != null) "mobix" else "debug")
@@ -82,6 +86,12 @@ if (project.findProperty("mobixNoNdk") == "true") {
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+if (project.findProperty("mobixPush") == "true") {
+    dependencies {
+        add("implementation", "com.google.firebase:firebase-messaging:26.0.3")
     }
 }
 

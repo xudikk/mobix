@@ -54,11 +54,29 @@ object Notifications {
         return item.getInt("id")
     }
 
+    /** Whether messages of the server are shown: from push.register() until push.unregister(). */
+    fun listen(context: Context, on: Boolean) = store(context).edit().putBoolean("push", on).apply()
+
+    fun listens(context: Context) = store(context).getBoolean("push", false)
+
+    /** A message of the server (mobix.contrib.push). One that comes twice, after a lost answer, is shown once. */
+    @Synchronized
+    fun push(context: Context, data: Map<String, String>) {
+        val message = data["mobix_id"] ?: return
+        val prefs = store(context)
+        if (!prefs.getBoolean("push", false)) return
+        val seen = (prefs.getString("seen", null) ?: "").split(' ').filter { it.isNotEmpty() }
+        if (message in seen) return
+        prefs.edit().putString("seen", (seen + message).takeLast(50).joinToString(" ")).apply()
+        show(context, mapOf("id" to ((data["key"] ?: message).hashCode() and 0x7fffffff), "title" to data["title"],
+            "text" to data["text"], "route" to data["route"]?.takeIf { it.startsWith("/") }, "channel" to data["channel"]))
+    }
+
     private fun save(context: Context, item: JSONObject) =
         store(context).edit().putString("n" + item.getInt("id"), item.toString()).apply()
 
     private fun saved(context: Context): List<JSONObject> =
-        store(context).all.filterKeys { it.startsWith("n") }.values.mapNotNull {
+        store(context).all.filterKeys { Regex("n\\d+").matches(it) }.values.mapNotNull {
             try { JSONObject(it as String) } catch (e: Exception) { null }
         }
 

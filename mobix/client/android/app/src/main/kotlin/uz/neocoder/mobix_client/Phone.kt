@@ -51,6 +51,16 @@ class Phone(private val activity: Activity) : MethodChannel.MethodCallHandler {
                     result.success(Notifications.show(activity, call.arguments()!!))
                 }
                 "cancel_notification" -> result.success(Notifications.cancel(activity, call.argument<Int>("id")))
+                "push_register" -> {
+                    if (!Push.BUILT_IN) result.error("no_push", null, null)
+                    else withPermission(result, notificationPermissions(), "notifications") { Push.register(activity, result) }
+                }
+                "push_id" -> Push.register(activity, result)         // agreed before: nobody is asked again
+                "push_unregister" -> {
+                    Notifications.listen(activity, false)
+                    Push.unregister()
+                    result.success(true)
+                }
                 "background_sync" -> result.success(SyncJob.plan(activity, call.argument<Number>("every")!!.toLong()))
                 "app_settings" -> {
                     activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
