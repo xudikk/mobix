@@ -48,7 +48,7 @@ If you know Django you already know Mobix. A project is a folder of plain Python
 | An admin website         | `mobix.admin`: in your browser, with a sidebar of your apps and models, dashboard, search, filters, add, edit, delete, light and dark themes, works on small screens; staff only |
 | Safe defaults            | scrypt password hashes, login throttling, parameterised SQL, `mobix check` |
 | Talking to a server      | `mobix.http`: HTTPS/JSON client; `request.background()` keeps the UI smooth |
-| Sync, offline too        | `@sync.register("notes/")` on a model: it stays in step with a Django REST server, and works without internet |
+| Sync, offline too        | `@sync.register("notes/")` on a model: it stays in step with a Django REST server, and works without internet; `SYNC_BACKGROUND = True` also while the app is closed (new, see [Not yet](#what-works-today)) |
 | The phone itself         | `request.take_photo()`, `pick_image()`, `pick_file()`, `get_location()`, `notify(..., at=...)` |
 | Web pages and video      | `ui.WebView(url)`, `ui.Video(src)`: the phone's own web view and player, no extra engine in the APK |
 | Live updates             | `mobix.realtime`: a WebSocket client that reconnects by itself; `room.listen(request, ...)` redraws the screen on each message (`mobix realtime` for a test server) |
@@ -552,7 +552,9 @@ Tested (`pytest`, more than 260 tests) and run for real:
 - in an Android emulator, on every push: location, the file picker, the camera app, a notification while the app is closed and a tap on it, a web page and a video to its end (no real phone yet)
 - sync against a real Django REST Framework server with two phones, and against a server that breaks off, refuses and answers nonsense
 
-Not yet: iOS, push notifications from a server, syncing while the app is closed.
+Written, but not yet run on a phone or in an emulator: syncing while the app is closed (`SYNC_BACKGROUND`). Its Python side is tested in a process without a screen against a server that breaks off, refuses and is down; its Android side is only compiled.
+
+Not yet: iOS, push notifications from a server.
 
 ## Roadmap
 

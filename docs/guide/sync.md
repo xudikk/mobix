@@ -91,4 +91,32 @@ While the app is open the screen redraws by itself when news came in, unless a t
 - `fields=[...]`, `exclude=[...]`, `rename={"title": "name"}` and `readonly=True` choose what travels.
 - Photos: a path is only text. Upload the file with `mobix.http` and sync the address your server gives back.
 - **Security:** https only (plain http just for `localhost` and addresses in your own network, while you develop). The token goes to `SYNC_URL`'s server and nowhere else, not along with a redirect or a "next page" on another host.
-- Syncing runs while the app is open, not in the background.
+- Syncing runs while the app is open. For a closed app see [below](#while-the-app-is-closed).
+
+## While the app is closed
+
+```python
+# settings.py
+SYNC_BACKGROUND = True            # off by default
+SYNC_BACKGROUND_EVERY = 3600      # seconds; Android allows 900 (15 minutes) at least
+```
+
+Two things then go on without the app on the screen:
+
+- **What was changed without internet is sent** soon after there is a connection again, also when the person left the app before.
+- **News from the server is fetched** about every `SYNC_BACKGROUND_EVERY` seconds, so the app opens with fresh data.
+
+When the server can't be reached, or is down or busy (5xx, 408, 429), Android tries again after 30 seconds, then after longer and longer pauses, up to 5 hours. Nothing is lost meanwhile: changes stay written down in the phone's database, as always. With the `uid` recipe above a record isn't made twice either, when a round is cut off in the middle.
+
+It is Android's own JobScheduler that starts the app's Python for a moment, without a screen and only with a connection, so it is easy on the battery and adds nothing to the APK. The regular look waits while the battery is low (Android 8 and newer). There is no service that keeps running and no icon in the status bar.
+
+**Android decides the exact moment.** While the phone sleeps, in battery saver, or for an app that is rarely opened, it can take hours: use this for fresh data, not for alarms. Some makers (Xiaomi, Huawei, Oppo) stop it for apps that are not allowed to start by themselves. An app that was closed with "Force stop" does nothing until it is opened again.
+
+The app has to be opened once after it was installed. Turning the setting on or off is a new build, since it adds two permissions Android doesn't ask the person about (`ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED`). In `runserver`, also with `--phone`, the setting does nothing: your Python runs on the computer there.
+
+To try it with a phone on the cable, close the app and tell Android that the time has come:
+
+```bash
+adb shell cmd jobscheduler run -f com.example.mysite 7301      # your APP_ID
+adb logcat -s mobix python.stderr
+```

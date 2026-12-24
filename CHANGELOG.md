@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Sync while the app is closed**
+
+- **`SYNC_BACKGROUND = True`** sends what was changed without internet as soon as there is a connection, and fetches news about every `SYNC_BACKGROUND_EVERY` seconds (an hour), also when the app is closed. Android's own JobScheduler does it: no service that keeps running, nothing new in the APK, longer and longer pauses while the server can't be reached. Off by default. Not yet run on a phone or in an emulator.
+- `mobix check` says when `SYNC_BACKGROUND` has no `SYNC_URL`, or asks for less than Android's 15 minutes.
+
+No new packages. Existing apps need no change.
+
 ## 0.10.0
 
 **The preview opens where Windows blocks it**
